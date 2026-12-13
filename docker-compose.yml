@@ -1,0 +1,435 @@
+# =============================================================================
+# Air Quality Monitoring & Pollution Alert System (IT4043E - Lambda Architecture)
+# Unified Docker Compose for 16 GB RAM local machines (Windows WSL2 / Linux / macOS)
+#
+# Profiles:
+#   hdfs    : HDFS (NameNode + 1 DataNode)
+#   yarn    : YARN + HistoryServer (dung kem --profile hdfs khi chay job MapReduce)
+#   kafka   : Kafka KRaft (khong can ZooKeeper) + auto-init topics + Kafka UI
+#   spark   : Spark 3.5.3 Standalone (1 Master + 1 Worker)
+#   jupyter : JupyterLab PySpark 3.5.3 (cho EDA va MLlib)
+#   serving : Elasticsearch 8.17 + auto-init Basic Auth + Kibana 8.17 (khong Logstash)
+#   all     : Full Lambda stack (hdfs + kafka + spark + serving), gon nhe cho demo
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # 1. HDFS (Master Storage)
+  # ---------------------------------------------------------------------------
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: aq-namenode
+    profiles: ["hdfs", "yarn", "all"]
+    restart: unless-stopped
+    ports:
+      - "9870:9870"   # HDFS Web UI
+      - "9000:9000"   # HDFS RPC
+    volumes:
+      - hadoop_namenode:/hadoop/dfs/name
+      - ./data:/opt/data
+    environment:
+      CLUSTER_NAME: airquality
+      HDFS_CONF_dfs_replication: ${HDFS_REPLICATION:-1}
+    env_file:
+      - ./config/hadoop.env
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9870/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      - bigdata-net
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: aq-datanode
+    profiles: ["hdfs", "yarn", "all"]
+    restart: unless-stopped
+    volumes:
+      # Named volume cho 1 DataNode de khong bi mat du lieu khi chay `docker compose down`
+      - hadoop_datanode:/hadoop/dfs/data
+    environment:
+      SERVICE_PRECONDITION: "namenode:9870"
+      HDFS_CONF_dfs_replication: ${HDFS_REPLICATION:-1}
+    env_file:
+      - ./config/hadoop.env
+    depends_on:
+      namenode:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9864/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      - bigdata-net
+
+  # ---------------------------------------------------------------------------
+  # 2. YARN & HistoryServer (Chi bat khi chay job MapReduce minh hoa)
+  #    Lenh: docker compose --profile yarn up -d
+  # ---------------------------------------------------------------------------
+  resourcemanager:
+    image: bde2020/hadoop-resourcemanager:2.0.0-hadoop3.2.1-java8
+    container_name: aq-resourcemanager
+    profiles: ["yarn"]
+    restart: unless-stopped
+    ports:
+      - "8088:8088"   # YARN ResourceManager Web UI
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864"
+      HDFS_CONF_dfs_replication: ${HDFS_REPLICATION:-1}
+    env_file:
+      - ./config/hadoop.env
+    depends_on:
+      namenode:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8088/ws/v1/cluster/info >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      - bigdata-net
+
+  nodemanager:
+    image: bde2020/hadoop-nodemanager:2.0.0-hadoop3.2.1-java8
+    container_name: aq-nodemanager
+    profiles: ["yarn"]
+    restart: unless-stopped
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864 resourcemanager:8088"
+      HDFS_CONF_dfs_replication: ${HDFS_REPLICATION:-1}
+    env_file:
+      - ./config/hadoop.env
+    depends_on:
+      resourcemanager:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8042/ws/v1/node/info >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      - bigdata-net
+
+  historyserver:
+    image: bde2020/hadoop-historyserver:2.0.0-hadoop3.2.1-java8
+    container_name: aq-historyserver
+    profiles: ["yarn"]
+    restart: unless-stopped
+    ports:
+      - "8188:8188"   # MapReduce / YARN History Web UI
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864 resourcemanager:8088"
+      HDFS_CONF_dfs_replication: ${HDFS_REPLICATION:-1}
+    volumes:
+      - hadoop_historyserver:/hadoop/yarn/timeline
+    env_file:
+      - ./config/hadoop.env
+    depends_on:
+      resourcemanager:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8188/ws/v1/applicationhistory/about >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      - bigdata-net
+
+  # ---------------------------------------------------------------------------
+  # 3. Kafka (KRaft mode - khong can ZooKeeper) + Topic Init + Kafka UI
+  # ---------------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.8.1
+    container_name: aq-kafka
+    profiles: ["kafka", "all"]
+    restart: unless-stopped
+    ports:
+      - "29092:29092" # External listener cho script Python / Simulator tren may host
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_HEAP_OPTS: "-Xms256M -Xmx512M"
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-MkU3OEVBNTcwNTJENDM2Qk}
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - bigdata-net
+
+  kafka-init:
+    image: apache/kafka:3.8.1
+    container_name: aq-kafka-init
+    profiles: ["kafka", "all"]
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        echo "Creating Air Quality Kafka topics..."
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic raw.aq --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic raw.wx --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic alerts --partitions 1 --replication-factor 1
+        echo "Current topics:"
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
+    networks:
+      - bigdata-net
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: aq-kafka-ui
+    profiles: ["kafka", "all"]
+    restart: unless-stopped
+    ports:
+      - "8085:8080"   # Kafka UI (tranh port 8080 cua Spark Master)
+    environment:
+      KAFKA_CLUSTERS_0_NAME: airquality-kafka
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "true"
+      JAVA_OPTS: "-Xms128m -Xmx256m"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      - bigdata-net
+
+  # ---------------------------------------------------------------------------
+  # 4. Spark 3.5.3 Standalone (Batch + Structured Streaming + MLlib)
+  # ---------------------------------------------------------------------------
+  spark-master:
+    image: apache/spark:3.5.3-python3
+    container_name: aq-spark-master
+    profiles: ["spark", "all"]
+    restart: unless-stopped
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    ports:
+      - "8080:8080"   # Spark Master Web UI
+      - "7077:7077"   # Spark Master RPC
+    environment:
+      PG_HOST: ${PG_HOST:-}
+      PG_PORT: ${PG_PORT:-11818}
+      PG_DB: ${PG_DB:-defaultdb}
+      PG_USER: ${PG_USER:-}
+      PG_PASSWORD: ${PG_PASSWORD:-}
+      PG_SSLMODE: ${PG_SSLMODE:-require}
+      PG_URI: ${PG_URI:-}
+      PG_JDBC_URL: ${PG_JDBC_URL:-}
+    volumes:
+      - ./spark/jobs:/opt/spark-jobs
+      - ./data:/opt/data
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080', timeout=3)\" || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - bigdata-net
+
+  spark-worker:
+    image: apache/spark:3.5.3-python3
+    container_name: aq-spark-worker
+    profiles: ["spark", "all"]
+    restart: unless-stopped
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --webui-port
+      - "8081"
+      - --cores
+      - "${SPARK_WORKER_CORES:-2}"
+      - --memory
+      - "${SPARK_WORKER_MEMORY:-2g}"
+    ports:
+      - "8081:8081"   # Spark Worker Web UI
+    environment:
+      PG_HOST: ${PG_HOST:-}
+      PG_PORT: ${PG_PORT:-11818}
+      PG_DB: ${PG_DB:-defaultdb}
+      PG_USER: ${PG_USER:-}
+      PG_PASSWORD: ${PG_PASSWORD:-}
+      PG_SSLMODE: ${PG_SSLMODE:-require}
+      PG_URI: ${PG_URI:-}
+      PG_JDBC_URL: ${PG_JDBC_URL:-}
+    volumes:
+      - ./spark/jobs:/opt/spark-jobs
+      - ./data:/opt/data
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8081', timeout=3)\" || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - bigdata-net
+
+  # ---------------------------------------------------------------------------
+  # 5. JupyterLab PySpark (Tuy chon cho EDA & MLlib)
+  #    Lenh: docker compose --profile spark --profile jupyter up -d
+  # ---------------------------------------------------------------------------
+  jupyter:
+    image: quay.io/jupyter/pyspark-notebook:spark-3.5.3
+    container_name: aq-jupyter
+    profiles: ["jupyter"]
+    restart: unless-stopped
+    ports:
+      - "8888:8888"   # JupyterLab Web UI
+    environment:
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN:-bigdata}
+      SPARK_MASTER: spark://spark-master:7077
+      PG_HOST: ${PG_HOST:-}
+      PG_PORT: ${PG_PORT:-11818}
+      PG_DB: ${PG_DB:-defaultdb}
+      PG_USER: ${PG_USER:-}
+      PG_PASSWORD: ${PG_PASSWORD:-}
+      PG_SSLMODE: ${PG_SSLMODE:-require}
+      PG_URI: ${PG_URI:-}
+      PG_JDBC_URL: ${PG_JDBC_URL:-}
+    volumes:
+      - ./notebooks:/home/jovyan/work
+      - ./spark/jobs:/home/jovyan/jobs
+      - ./data:/home/jovyan/data
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8888/api', timeout=3)\" || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - bigdata-net
+
+  # ---------------------------------------------------------------------------
+  # 6. Serving & Visualization: Elasticsearch 8.17 + Auto-Init Auth + Kibana
+  #    Bat Basic Auth (user/password), tat HTTP SSL self-signed cho de noi Spark
+  # ---------------------------------------------------------------------------
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION:-8.17.4}
+    container_name: aq-elasticsearch
+    profiles: ["serving", "all"]
+    restart: unless-stopped
+    ports:
+      - "9200:9200"   # Elasticsearch HTTP API
+    environment:
+      node.name: elasticsearch
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      ES_JAVA_OPTS: "-Xms${ES_HEAP_SIZE:-512m} -Xmx${ES_HEAP_SIZE:-512m}"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -u elastic:${ELASTIC_PASSWORD:-changeme} http://localhost:9200/_cluster/health >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    networks:
+      - bigdata-net
+
+  es-init:
+    image: curlimages/curl:8.11.1
+    container_name: aq-es-init
+    profiles: ["serving", "all"]
+    restart: "no"
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:-changeme}
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - |
+        echo "Configuring kibana_system password in Elasticsearch..."
+        curl -fsS -X POST "http://elasticsearch:9200/_security/user/kibana_system/_password" \
+          -u "elastic:$${ELASTIC_PASSWORD}" \
+          -H "Content-Type: application/json" \
+          -d "{\"password\":\"$${KIBANA_SYSTEM_PASSWORD}\"}"
+        echo ""
+        echo "Elasticsearch Basic Auth setup completed."
+    networks:
+      - bigdata-net
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${ELASTIC_VERSION:-8.17.4}
+    container_name: aq-kibana
+    profiles: ["serving", "all"]
+    restart: unless-stopped
+    ports:
+      - "5601:5601"   # Kibana Dashboard UI
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:-changeme}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:-airquality_bigdata_local_dev_key_32chars}
+    depends_on:
+      es-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:5601/login >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 15
+      start_period: 45s
+    networks:
+      - bigdata-net
+
+networks:
+  bigdata-net:
+    name: airquality-bigdata-net
+    driver: bridge
+
+volumes:
+  hadoop_namenode:
+  hadoop_datanode:
+  hadoop_historyserver:
+  kafka_data:
+  es_data:
