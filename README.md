@@ -11,6 +11,12 @@ air-quality-infra/
 ├── .env.example           # Mẫu biến môi trường cho thành viên mới clone
 ├── config/
 │   └── hadoop.env         # Cấu hình HDFS + YARN tối ưu RAM local
+├── docs/
+│   └── SCHEMA_CONTRACT.md # Hợp đồng JSON Schema, Kafka topics, HDFS & DB (ĐỌC ĐẦU TIÊN)
+├── sql/
+│   └── init_tables.sql    # Script khởi tạo 4 bảng PostgreSQL (Aiven Cloud)
+├── scripts/
+│   └── healthcheck.ps1    # Kiểm tra sức khoẻ toàn cụm 1 lệnh
 ├── spark/jobs/            # Đặt các file .py PySpark (mount vào /opt/spark-jobs)
 ├── notebooks/             # Đặt notebook EDA / MLlib (mount vào JupyterLab)
 └── data/                  # Đặt dữ liệu mẫu cục bộ (mount vào /opt/data)
