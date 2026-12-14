@@ -106,9 +106,11 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 
 ## 5. Một số lệnh thao tác nhanh
 
-**Kiểm tra sức khoẻ toàn bộ cụm (Docker + HTTP + PostgreSQL Aiven):**
+**Kiểm tra sức khoẻ theo profile (mặc định đọc `COMPOSE_PROFILES` trong `.env`):**
 ```powershell
-.\scripts\healthcheck.ps1
+.\scripts\healthcheck.ps1                  # Kiểm tra theo COMPOSE_PROFILES trong .env
+.\scripts\healthcheck.ps1 -Profile kafka   # Chỉ kiểm tra dịch vụ thuộc profile kafka
+.\scripts\healthcheck.ps1 -Profile "hdfs,spark"
 ```
 Hoặc xem nhanh trạng thái `healthy / unhealthy` của các container:
 ```powershell

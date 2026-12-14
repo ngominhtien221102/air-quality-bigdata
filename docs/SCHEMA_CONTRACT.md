@@ -136,6 +136,8 @@ Script khởi tạo đầy đủ nằm tại [sql/init_tables.sql](../sql/init_t
 ## 6. Hợp đồng Elasticsearch Indices (B, C ghi → D vẽ Kibana)
 
 > **Tự động cài sẵn Mapping `geo_point`:** Container `es-init` trong `docker-compose.yml` tự động đăng ký 3 Index Template (`aqi_batch_hourly_tpl`, `aqi_rt_5m_tpl`, `alerts_tpl`) trước khi Kibana khởi động, đảm bảo trường `location` luôn được map đúng kiểu **`geo_point`** và các trường thời gian map kiểu **`date`** ngay từ lần ghi đầu tiên.
+>
+> **Lưu ý nếu dùng lại volume `es_data` cũ:** Index template chỉ áp dụng cho index **tạo mới**. Nếu đã có index cũ tạo từ trước với `location` kiểu `object`, `es-init` sẽ in cảnh báo; khi đó kiểm tra bằng `GET /<index>/_mapping/field/location` và chỉ cần reindex sang index mới (hoặc xoá index test cũ) nếu `type` khác `geo_point`.
 
 | Index Name | Ai ghi | Mục đích & Quy tắc chống trùng |
 | --- | --- | --- |

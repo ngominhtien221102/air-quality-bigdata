@@ -417,10 +417,19 @@ services:
       - |
         set -eu
         echo "Configuring kibana_system password in Elasticsearch..."
+        PASS_JSON=$$(awk 'BEGIN {
+          s = ENVIRON["KIBANA_SYSTEM_PASSWORD"]
+          gsub(/\\/, "\\\\", s)
+          gsub(/"/, "\\\"", s)
+          gsub(/\t/, "\\t", s)
+          gsub(/\r/, "\\r", s)
+          gsub(/\n/, "\\n", s)
+          printf "{\"password\":\"%s\"}", s
+        }')
         curl -fsS -X POST "http://elasticsearch:9200/_security/user/kibana_system/_password" \
           -u "elastic:$${ELASTIC_PASSWORD}" \
           -H "Content-Type: application/json" \
-          -d "{\"password\":\"$${KIBANA_SYSTEM_PASSWORD}\"}"
+          --data-binary "$$PASS_JSON"
         echo ""
         echo "Configuring Elasticsearch index templates (geo_point & date mappings)..."
         curl -fsS -X PUT "http://elasticsearch:9200/_index_template/aqi_batch_hourly_tpl" \
@@ -438,6 +447,12 @@ services:
           -H "Content-Type: application/json" \
           -d '{"index_patterns":["alerts","alerts-*"],"template":{"mappings":{"properties":{"alert_id":{"type":"keyword"},"station_id":{"type":"keyword"},"country":{"type":"keyword"},"city":{"type":"keyword"},"location":{"type":"geo_point"},"window_start":{"type":"date"},"window_end":{"type":"date"},"detected_at":{"type":"date"},"alert_type":{"type":"keyword"},"severity":{"type":"keyword"},"metric":{"type":"keyword"},"observed_value":{"type":"double"},"baseline_mean":{"type":"double"},"baseline_std":{"type":"double"},"z_score":{"type":"double"},"aqi":{"type":"integer"},"message":{"type":"text"}}}}}'
         echo ""
+        for pattern in "aqi_batch_*" "aqi_rt_*" "alerts"; do
+          mapping=$$(curl -fsS -u "elastic:$${ELASTIC_PASSWORD}" "http://elasticsearch:9200/$${pattern}/_mapping/field/location" 2>/dev/null || true)
+          if [ -n "$$mapping" ] && printf '%s' "$$mapping" | grep -q '"location"' && ! printf '%s' "$$mapping" | grep -q '"type":"geo_point"'; then
+            echo "WARNING: Existing index matching '$$pattern' has incompatible 'location' mapping (not geo_point). Inspect _mapping and reindex." >&2
+          fi
+        done
         echo "Elasticsearch Basic Auth & index templates setup completed."
     networks:
       - bigdata-net
