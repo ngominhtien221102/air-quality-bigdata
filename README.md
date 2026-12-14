@@ -45,7 +45,7 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 | **A (Ingestion)** | Kafka KRaft + Kafka UI | `docker compose --profile kafka up -d` |
 | **B (Batch - Spark)** | HDFS + Spark | `docker compose --profile hdfs --profile spark up -d` |
 | **B (Batch - MapReduce)** | HDFS + YARN + HistoryServer | `docker compose --profile yarn up -d` |
-| **C (Speed)** | Kafka + Spark + ES/Kibana | `docker compose --profile kafka --profile spark --profile serving up -d` |
+| **C (Speed)** | HDFS (checkpoint) + Kafka + Spark + ES/Kibana | `docker compose --profile hdfs --profile kafka --profile spark --profile serving up -d` *(tương đương `--profile all`)* |
 | **D (Serving)** | Elasticsearch + Kibana | `docker compose --profile serving up -d` |
 | **E (EDA & ML)** | HDFS + Spark + JupyterLab | `docker compose --profile hdfs --profile spark --profile jupyter up -d` |
 | **Demo toàn hệ thống** | Full Lambda (`hdfs` + `kafka` + `spark` + `serving`) | `docker compose --profile all up -d` |

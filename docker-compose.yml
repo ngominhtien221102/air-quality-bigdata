@@ -167,7 +167,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_HEAP_OPTS: "-Xms256M -Xmx512M"
       CLUSTER_ID: ${KAFKA_CLUSTER_ID:-MkU3OEVBNTcwNTJENDM2Qk}
     volumes:
@@ -193,12 +194,26 @@ services:
       - /bin/sh
       - -c
       - |
+        set -eu
         echo "Creating Air Quality Kafka topics..."
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic raw.aq --partitions 3 --replication-factor 1
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic raw.wx --partitions 3 --replication-factor 1
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic alerts --partitions 1 --replication-factor 1
-        echo "Current topics:"
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
+
+        check_partitions() {
+          topic="$$1"
+          expected="$$2"
+          actual=$$(/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic "$$topic" | awk -F'PartitionCount: ' 'NR==1{split($$2,a,"[ \t]"); print a[1]}')
+          if [ "$$actual" != "$$expected" ]; then
+            echo "ERROR: topic $$topic has $$actual partitions, expected $$expected" >&2
+            exit 1
+          fi
+          echo "Verified topic $$topic: $$actual partitions"
+        }
+
+        check_partitions raw.aq 3
+        check_partitions raw.wx 3
+        check_partitions alerts 1
     networks:
       - bigdata-net
 
@@ -388,6 +403,7 @@ services:
       - sh
       - -c
       - |
+        set -eu
         echo "Configuring kibana_system password in Elasticsearch..."
         curl -fsS -X POST "http://elasticsearch:9200/_security/user/kibana_system/_password" \
           -u "elastic:$${ELASTIC_PASSWORD}" \

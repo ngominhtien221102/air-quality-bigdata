@@ -107,14 +107,16 @@ Do **Speed Layer (C)** phát ra khi phát hiện bất thường:
 
 ## 4. Hợp đồng HDFS Parquet (B quản lý → B, C, E sử dụng)
 
-| Đường dẫn HDFS | Phân vùng (Partition) | Mục đích |
+> **Lưu ý quan trọng:** Trong code Spark (cả Batch lẫn Structured Streaming), **luôn dùng đầy đủ URI `hdfs://namenode:9000/...`** (không viết đường dẫn tương đối như `/checkpoints/speed_aq/`) để tránh Spark ghi nhầm xuống filesystem cục bộ bên trong container.
+
+| Đường dẫn HDFS (Full URI) | Phân vùng (Partition) | Mục đích |
 | --- | --- | --- |
-| `/data/raw/openaq/` | Theo file `CSV.gz` gốc | Dữ liệu thô tải từ OpenAQ S3 |
-| `/data/parquet/aq/` | `country=XX/year=YYYY/month=MM/` | Master dataset đã làm sạch, dùng cho Batch 2.1 & ML 2.3 |
-| `/data/parquet/wx/` | `country=XX/year=YYYY/month=MM/` | Dữ liệu thời tiết lịch sử |
-| `/data/parquet/baseline/` | Không phân vùng (bảng nhỏ) | Bản sao bảng `station_baseline` trên HDFS |
-| `/checkpoints/speed_aq/` | Tự động quản lý bởi Spark | Checkpoint cho Spark Structured Streaming |
-| `/models/pm25_forecast/` | Theo phiên bản model | Model Spark MLlib (GBT/RF) đã train |
+| `hdfs://namenode:9000/data/raw/openaq/` | Theo file `CSV.gz` gốc | Dữ liệu thô tải từ OpenAQ S3 |
+| `hdfs://namenode:9000/data/parquet/aq/` | `country=XX/year=YYYY/month=MM/` | Master dataset đã làm sạch, dùng cho Batch 2.1 & ML 2.3 |
+| `hdfs://namenode:9000/data/parquet/wx/` | `country=XX/year=YYYY/month=MM/` | Dữ liệu thời tiết lịch sử |
+| `hdfs://namenode:9000/data/parquet/baseline/` | Không phân vùng (bảng nhỏ) | Bản sao bảng `station_baseline` trên HDFS |
+| `hdfs://namenode:9000/checkpoints/speed_aq/` | Tự động quản lý bởi Spark | Checkpoint cho Spark Structured Streaming |
+| `hdfs://namenode:9000/models/pm25_forecast/` | Theo phiên bản model | Model Spark MLlib (GBT/RF) đã train |
 
 ---
 
