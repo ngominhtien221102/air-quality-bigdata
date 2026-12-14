@@ -203,9 +203,19 @@ services:
         check_partitions() {
           topic="$$1"
           expected="$$2"
-          actual=$$(/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic "$$topic" | awk -F'PartitionCount: ' 'NR==1{split($$2,a,"[ \t]"); print a[1]}')
+          out=$$(/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic "$$topic")
+          actual=$$(printf '%s\n' "$$out" | awk -v t="$$topic" -F'\t' '
+            $$1 == ("Topic: " t) {
+              for (i = 1; i <= NF; i++) {
+                if ($$i ~ /^PartitionCount: /) {
+                  sub(/^PartitionCount: /, "", $$i)
+                  print $$i
+                  exit
+                }
+              }
+            }')
           if [ "$$actual" != "$$expected" ]; then
-            echo "ERROR: topic $$topic has $$actual partitions, expected $$expected" >&2
+            echo "ERROR: topic $$topic has '$${actual:-missing}' partitions, expected $$expected" >&2
             exit 1
           fi
           echo "Verified topic $$topic: $$actual partitions"
@@ -232,6 +242,8 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/actuator/health || exit 1"]
       interval: 15s
@@ -410,7 +422,23 @@ services:
           -H "Content-Type: application/json" \
           -d "{\"password\":\"$${KIBANA_SYSTEM_PASSWORD}\"}"
         echo ""
-        echo "Elasticsearch Basic Auth setup completed."
+        echo "Configuring Elasticsearch index templates (geo_point & date mappings)..."
+        curl -fsS -X PUT "http://elasticsearch:9200/_index_template/aqi_batch_hourly_tpl" \
+          -u "elastic:$${ELASTIC_PASSWORD}" \
+          -H "Content-Type: application/json" \
+          -d '{"index_patterns":["aqi_batch_*"],"template":{"mappings":{"properties":{"station_id":{"type":"keyword"},"country":{"type":"keyword"},"city":{"type":"keyword"},"region":{"type":"keyword"},"location":{"type":"geo_point"},"hour_ts":{"type":"date"},"pm25":{"type":"double"},"pm10":{"type":"double"},"aqi":{"type":"integer"}}}}}'
+        echo ""
+        curl -fsS -X PUT "http://elasticsearch:9200/_index_template/aqi_rt_5m_tpl" \
+          -u "elastic:$${ELASTIC_PASSWORD}" \
+          -H "Content-Type: application/json" \
+          -d '{"index_patterns":["aqi_rt_*"],"template":{"mappings":{"properties":{"station_id":{"type":"keyword"},"country":{"type":"keyword"},"city":{"type":"keyword"},"location":{"type":"geo_point"},"window_start":{"type":"date"},"window_end":{"type":"date"},"pm25":{"type":"double"},"pm10":{"type":"double"},"aqi":{"type":"integer"}}}}}'
+        echo ""
+        curl -fsS -X PUT "http://elasticsearch:9200/_index_template/alerts_tpl" \
+          -u "elastic:$${ELASTIC_PASSWORD}" \
+          -H "Content-Type: application/json" \
+          -d '{"index_patterns":["alerts","alerts-*"],"template":{"mappings":{"properties":{"alert_id":{"type":"keyword"},"station_id":{"type":"keyword"},"country":{"type":"keyword"},"city":{"type":"keyword"},"location":{"type":"geo_point"},"window_start":{"type":"date"},"window_end":{"type":"date"},"detected_at":{"type":"date"},"alert_type":{"type":"keyword"},"severity":{"type":"keyword"},"metric":{"type":"keyword"},"observed_value":{"type":"double"},"baseline_mean":{"type":"double"},"baseline_std":{"type":"double"},"z_score":{"type":"double"},"aqi":{"type":"integer"},"message":{"type":"text"}}}}}'
+        echo ""
+        echo "Elasticsearch Basic Auth & index templates setup completed."
     networks:
       - bigdata-net
 

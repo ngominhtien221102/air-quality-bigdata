@@ -125,12 +125,17 @@ Do **Speed Layer (C)** phát ra khi phát hiện bất thường:
 Script khởi tạo đầy đủ nằm tại [sql/init_tables.sql](../sql/init_tables.sql), gồm 4 bảng:
 1. **`stations`**: Metadata trạm đo (`station_id`, `station_name`, `country`, `city`, `region` [`NORTH`/`CENTRAL`/`SOUTH`/`ASEAN`], `lat`, `lon`, `source`, `is_active`).
 2. **`station_baseline`**: Bảng chuẩn do **Batch (B)** tính và UPSERT định kỳ (`station_id`, `hour_of_day` [0–23], `mean_pm25`, `std_pm25`, `p95_pm25`, `sample_count`, `updated_at`) → **Speed (C)** đọc về để tính `z_score`.
-3. **`alerts`**: Lưu lịch sử các cảnh báo đã phát sinh (khớp cấu trúc topic `alerts`) để truy vấn SQL và báo cáo.
+3. **`alerts`**: Lưu lịch sử các cảnh báo đã phát sinh để truy vấn SQL và báo cáo.
+   * **Quy tắc chuyển đổi toạ độ (Kafka → PostgreSQL vs Elasticsearch):**
+     * Trong topic Kafka `alerts` và Elasticsearch `alerts`, toạ độ là object lồng nhau `location: {"lat": 21.0285, "lon": 105.8542}` để khớp kiểu `geo_point`.
+     * Khi **Speed Layer (C)** ghi vào bảng `alerts` trên PostgreSQL ([sql/init_tables.sql](../sql/init_tables.sql)), phải **tách phẳng (flatten)** `location.lat` → cột `lat` (`DOUBLE PRECISION`) và `location.lon` → cột `lon` (`DOUBLE PRECISION`).
 4. **`ingest_state`**: Lưu `last_fetched_at` của từng nguồn API để tránh kéo trùng khi chạy lại script.
 
 ---
 
 ## 6. Hợp đồng Elasticsearch Indices (B, C ghi → D vẽ Kibana)
+
+> **Tự động cài sẵn Mapping `geo_point`:** Container `es-init` trong `docker-compose.yml` tự động đăng ký 3 Index Template (`aqi_batch_hourly_tpl`, `aqi_rt_5m_tpl`, `alerts_tpl`) trước khi Kibana khởi động, đảm bảo trường `location` luôn được map đúng kiểu **`geo_point`** và các trường thời gian map kiểu **`date`** ngay từ lần ghi đầu tiên.
 
 | Index Name | Ai ghi | Mục đích & Quy tắc chống trùng |
 | --- | --- | --- |

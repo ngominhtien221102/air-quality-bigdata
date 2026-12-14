@@ -1,11 +1,14 @@
 # =============================================================================
 # Healthcheck script cho toan bo ha tang Air Quality Big Data
 # Chay: .\scripts\healthcheck.ps1
+# Tra ve exit code 1 neu bat ky init container bat buoc, HTTP endpoint dang bat,
+# hoac ket noi PostgreSQL bi loi.
 # =============================================================================
 
 $ErrorActionPreference = "SilentlyContinue"
 $RootDir = Split-Path -Parent $PSScriptRoot
 $EnvFile = Join-Path $RootDir ".env"
+$script:HasFailure = $false
 
 # Doc bien tu .env
 $envVars = @{}
@@ -21,13 +24,35 @@ $esPass = if ($envVars["ELASTIC_PASSWORD"]) { $envVars["ELASTIC_PASSWORD"] } els
 Write-Host "`n=== 1. TRANG THAI CONTAINER DOCKER ===" -ForegroundColor Cyan
 $dockerInfo = docker info 2>&1
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "  [WARN] Docker Desktop chua duoc mo! Hay mo Docker Desktop truoc khi chay." -ForegroundColor Yellow
+    Write-Host "  [FAIL] Docker Desktop chua duoc mo! Hay mo Docker Desktop truoc khi chay." -ForegroundColor Red
+    $script:HasFailure = $true
 } else {
     $containers = docker ps -a --filter "name=^aq-" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
     if ($containers) {
         $containers
     } else {
         Write-Host "  Chua co container aq-* nao dang chay." -ForegroundColor Yellow
+    }
+
+    Write-Host "`n=== 1B. KIEM TRA BUOC KHOI TAO BAT BUOC (INIT CONTAINERS) ===" -ForegroundColor Cyan
+    $initPairs = @(
+        @{ Parent = "aq-kafka";         Init = "aq-kafka-init" },
+        @{ Parent = "aq-elasticsearch"; Init = "aq-es-init" }
+    )
+    foreach ($pair in $initPairs) {
+        $parentState = docker inspect -f "{{.State.Status}}" $pair.Parent 2>$null
+        if ($LASTEXITCODE -eq 0 -and $parentState -eq "running") {
+            $initState = docker inspect -f "{{.State.Status}}:{{.State.ExitCode}}" $pair.Init 2>$null
+            if ($LASTEXITCODE -eq 0 -and $initState -eq "exited:0") {
+                Write-Host ("  [OK]   {0,-24} hoan thanh thanh cong (exit 0)" -f $pair.Init) -ForegroundColor Green
+            } else {
+                $detail = if ($initState) { $initState } else { "khong ton tai" }
+                Write-Host ("  [FAIL] {0,-24} loi/chua xong ({1})" -f $pair.Init, $detail) -ForegroundColor Red
+                $script:HasFailure = $true
+            }
+        } else {
+            Write-Host ("  [OFF]  {0,-24} (dich vu goc {1} chua bat)" -f $pair.Init, $pair.Parent) -ForegroundColor DarkGray
+        }
     }
 }
 
@@ -75,6 +100,7 @@ function Test-HttpService {
         Write-Host ("  [OK]   {0,-24} http://localhost:{1}{2} (HTTP {3})" -f $Name, $Port, $Path, $resp.StatusCode) -ForegroundColor Green
     } catch {
         Write-Host ("  [FAIL] {0,-24} http://localhost:{1}{2} -> {3}" -f $Name, $Port, $Path, $_.Exception.Message) -ForegroundColor Red
+        $script:HasFailure = $true
     }
 }
 
@@ -88,7 +114,7 @@ Test-HttpService -Name "JupyterLab"          -Port 8888 -Path "/api"
 Test-HttpService -Name "Elasticsearch API"   -Port 9200 -Path "/_cluster/health" -BasicAuthUser "elastic" -BasicAuthPass $esPass
 Test-HttpService -Name "Kibana UI"           -Port 5601 -Path "/login"
 
-Write-Host "`n=== 3. KIEM TRA POSTGRESQL (AIVEN CLOUD) ===" -ForegroundColor Cyan
+Write-Host "`n=== 3. KIEM TRA POSTGRESQL (CLOUD) ===" -ForegroundColor Cyan
 $pgHost = $envVars["PG_HOST"]
 $pgPort = $envVars["PG_PORT"]
 if ($pgHost -and $pgPort) {
@@ -97,9 +123,16 @@ if ($pgHost -and $pgPort) {
         Write-Host ("  [OK]   PostgreSQL TCP           {0}:{1}" -f $pgHost, $pgPort) -ForegroundColor Green
     } else {
         Write-Host ("  [FAIL] PostgreSQL TCP           {0}:{1} (khong ket noi duoc / sai DNS)" -f $pgHost, $pgPort) -ForegroundColor Red
+        $script:HasFailure = $true
     }
 } else {
     Write-Host "  [SKIP] Chua cau hinh PG_HOST / PG_PORT trong .env" -ForegroundColor Yellow
 }
 
 Write-Host ""
+if ($script:HasFailure) {
+    Write-Host "HEALTHCHECK FAILED: Co it nhat 1 thanh phan bi loi." -ForegroundColor Red
+    exit 1
+}
+Write-Host "HEALTHCHECK PASSED." -ForegroundColor Green
+exit 0
