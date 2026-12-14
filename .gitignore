@@ -1,5 +1,11 @@
 # Secrets / local env overrides
 .env
+*.env
+!.env.example
+!config/hadoop.env
+*.pem
+*.key
+secrets/
 
 # Local raw & processed data
 data/*

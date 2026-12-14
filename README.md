@@ -31,6 +31,10 @@ Lần đầu clone repo về (nếu chưa có `.env`):
 Copy-Item .env.example .env
 ```
 
+* Profile `all` gồm **10 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`) — **không bao gồm** `yarn` và `jupyter`.
+* Mọi cổng mở ra máy Host đều chỉ lắng nghe trên **`127.0.0.1`** (an toàn khi chạy demo trên mạng công cộng).
+* Đường chạy đã kiểm chứng chính thức: **Windows 10/11 + Docker Desktop (WSL2) + PowerShell**.
+
 File `.env` đã đặt sẵn `COMPOSE_PROFILES=all`, nên muốn bật full stack chỉ cần gõ ngắn gọn:
 ```powershell
 docker compose up -d     # Bật toàn bộ cụm Lambda (hdfs + kafka + spark + serving)
@@ -58,7 +62,7 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 > ```powershell
 > docker compose --profile all down
 > ```
-> **Reset sạch toàn bộ dữ liệu (cẩn thận, mất hết data trong HDFS/ES):**
+> **Reset sạch toàn bộ dữ liệu (CẨN THẬN: xoá sạch cả volume HDFS, Kafka, Elasticsearch & Spark Ivy cache — KHÔNG dùng `down -v` để sửa lỗi mật khẩu!):**
 > ```powershell
 > docker compose --profile all down -v
 > ```
@@ -106,12 +110,26 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 
 ## 5. Một số lệnh thao tác nhanh
 
-**Kiểm tra sức khoẻ theo profile (mặc định đọc `COMPOSE_PROFILES` trong `.env`):**
+**Kiểm tra sức khoẻ (Liveness + Readiness) theo profile:**
 ```powershell
-.\scripts\healthcheck.ps1                  # Kiểm tra theo COMPOSE_PROFILES trong .env
-.\scripts\healthcheck.ps1 -Profile kafka   # Chỉ kiểm tra dịch vụ thuộc profile kafka
-.\scripts\healthcheck.ps1 -Profile "hdfs,spark"
+.\scripts\healthcheck.ps1                       # Kiểm tra theo COMPOSE_PROFILES trong .env
+.\scripts\healthcheck.ps1 -Profile kafka        # Chỉ kiểm tra dịch vụ thuộc profile kafka
+.\scripts\healthcheck.ps1 -Profile all -CheckDb # Kiểm tra thêm PostgreSQL (TLS + login + 4 bảng)
 ```
+
+**Chạy Smoke Test hạ tầng từ đầu đến cuối (Unit test đơn vị + HDFS Parquet + ES `geo_point`):**
+```powershell
+docker exec -it aq-spark-master /opt/spark/bin/spark-submit `
+  --master spark://spark-master:7077 `
+  --total-executor-cores 2 `
+  /opt/spark-jobs/smoke_test.py
+```
+
+**Lưu ý khi chạy song song Batch và Speed trên cùng Spark Worker (4 cores / 3 GiB):**
+Luôn giới hạn `--total-executor-cores 2 --executor-memory 1g` cho mỗi job để Speed job không chiếm hết core của Batch job.
+* Connector chuẩn cho Spark `3.5.3` (Scala `2.12`):
+  `--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3,org.postgresql:postgresql:42.7.4`
+  *(Cache Ivy đã mount vào volume `spark_ivy_cache:/tmp/.ivy2` nên không phải tải lại nhiều lần và không bị lỗi quyền ghi).*
 Hoặc xem nhanh trạng thái `healthy / unhealthy` của các container:
 ```powershell
 docker compose --profile all ps

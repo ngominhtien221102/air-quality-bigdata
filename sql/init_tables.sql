@@ -1,7 +1,14 @@
 -- =============================================================================
--- PostgreSQL Schema Initialization (Aiven Cloud)
+-- PostgreSQL Schema Initialization (Cloud / Local)
 -- Air Quality Monitoring & Pollution Alert System (ASEAN + Vietnam Focus)
 -- =============================================================================
+
+-- 0. Theo doi phien ban schema (migration)
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version         VARCHAR(32) PRIMARY KEY,
+    description     TEXT        NOT NULL,
+    applied_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 -- 1. Metadata cac tram do
 CREATE TABLE IF NOT EXISTS stations (
@@ -52,16 +59,27 @@ CREATE TABLE IF NOT EXISTS alerts (
     baseline_std    DOUBLE PRECISION,
     z_score         DOUBLE PRECISION,
     aqi             INTEGER,
+    is_simulated    BOOLEAN      NOT NULL DEFAULT FALSE,
     message         TEXT
 );
+
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS is_simulated BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_alerts_detected_at ON alerts (detected_at DESC);
 CREATE INDEX IF NOT EXISTS idx_alerts_station_time ON alerts (station_id, window_start DESC);
 
--- 4. Luu moc thoi gian keo API cuoi cung (tranh keo trung du lieu)
+-- 4. Luu moc thoi gian keo API cuoi cung theo (source_name, scope_key)
 CREATE TABLE IF NOT EXISTS ingest_state (
-    source_name     VARCHAR(64) PRIMARY KEY,            -- vd: waqi_vn, openaq_vn, open_meteo_wx
+    source_name     VARCHAR(64) NOT NULL,               -- vd: waqi_api, openaq_api, open_meteo_wx
+    scope_key       VARCHAR(64) NOT NULL DEFAULT 'ALL', -- vd: VN-HN-001, Hanoi, ASEAN
     last_fetched_at TIMESTAMPTZ NOT NULL,
     records_count   BIGINT      DEFAULT 0,
-    updated_at      TIMESTAMPTZ DEFAULT NOW()
+    updated_at      TIMESTAMPTZ DEFAULT NOW(),
+    PRIMARY KEY (source_name, scope_key)
 );
+
+ALTER TABLE ingest_state ADD COLUMN IF NOT EXISTS scope_key VARCHAR(64) NOT NULL DEFAULT 'ALL';
+
+INSERT INTO schema_migrations (version, description)
+VALUES ('001_init_tables', 'Initial schema: stations, station_baseline, alerts (is_simulated), ingest_state (scope_key)')
+ON CONFLICT (version) DO NOTHING;

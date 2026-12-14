@@ -31,6 +31,11 @@
   * `201–300`: `VERY_UNHEALTHY` — Rất xấu (Tím) → **Phát cảnh báo**
   * `> 300`: `HAZARDOUS` — Nguy hại (Nâu đậm) → **Phát cảnh báo khẩn**
 
+### 2.1. Quy tắc chuẩn hoá theo từng nguồn dữ liệu (Bắt buộc trước khi đẩy vào Kafka/Parquet)
+* **WAQI / AQICN API:** Trả về chỉ số **AQI theo từng chất (`iaqi.pm25.v`)**, **KHÔNG phải nồng độ $\mu\text{g/m}^3$**. Adapter tuyệt đối không gán trực tiếp `iaqi.pm25.v = 120` thành `pm25 = 120 µg/m³`; phải giữ `raw_value`, `raw_unit = "us_epa_aqi"`, đặt `aqi = 120` và quy đổi ngược (hoặc để `pm25 = null` nếu không quy đổi).
+* **OpenAQ (Archive S3 & v3 API):** Lưu dạng *long-format* (mỗi dòng 1 chất + `unit`). Adapter phải chuẩn hoá đơn vị (VD: `mg/m³` → `µg/m³` nhân `1000`), rồi **pivot** theo `(station_id, event_time)` thành 1 bản ghi JSON chuẩn.
+* **Open-Meteo Weather API:** Tốc độ gió mặc định trả về theo **`km/h`** (trừ khi truyền `wind_speed_unit=ms`). Adapter bắt buộc đổi sang **`m/s`** bằng cách chia `3.6` (test kiểm chuẩn: `36 km/h` → `10.0 m/s`).
+
 ---
 
 ## 3. Hợp đồng Kafka Topics (A sản xuất → B, C tiêu thụ)
@@ -38,7 +43,7 @@
 ### 3.1. Topic `raw.aq` (3 partitions | Kafka Key = `station_id`)
 ```json
 {
-  "event_id": "vn-hn-001_1734076800",
+  "event_id": "vn-hn-001_1797148800",
   "station_id": "VN-HN-001",
   "country": "VN",
   "city": "Hanoi",
@@ -52,11 +57,13 @@
   "so2": 12.1,
   "co": 0.9,
   "aqi": 165,
+  "raw_value": 82.4,
+  "raw_unit": "ug/m3",
   "source": "simulator",
   "is_simulated": true
 }
 ```
-*Ghi chú:* `source` nhận các giá trị: `"openaq_api"`, `"waqi_api"`, `"open_meteo"`, `"simulator"`. Các chất không có số đo được phép để `null` (nhưng `station_id`, `event_time`, `pm25` không được `null`).
+*Ghi chú:* `event_id` dùng định dạng ổn định `{station_id}_{epoch_sec_utc}` (`1797148800` = `2026-12-13T08:00:00Z`). `source` nhận `"openaq_api"`, `"waqi_api"`, `"open_meteo"`, `"simulator"`. Các chất không có số đo được phép để `null` (nhưng `station_id`, `event_time` và ít nhất 1 trong `pm25` / `aqi` không được `null`).
 
 ### 3.2. Topic `raw.wx` (3 partitions | Kafka Key = `city`)
 ```json
@@ -95,6 +102,7 @@ Do **Speed Layer (C)** phát ra khi phát hiện bất thường:
   "baseline_std": 18.4,
   "z_score": 7.95,
   "aqi": 248,
+  "is_simulated": true,
   "message": "PM2.5 tang dot bien (z=7.95) tai tram VN-HN-001"
 }
 ```
@@ -148,3 +156,17 @@ Script khởi tạo đầy đủ nằm tại [sql/init_tables.sql](../sql/init_t
 **Quy tắc gộp Batch View & Realtime View trên Kibana:**
 * Biểu đồ chuỗi thời gian vẽ **2 lớp (layers)**: đường trung bình lịch sử lấy từ `aqi_batch_hourly`, đường hiện tại chồng lên từ `aqi_rt_5m`.
 * Bản đồ trạm hiện tại lấy bản ghi mới nhất theo từng `station_id` từ `aqi_rt_5m` (fallback sang `aqi_batch_hourly` cho các trạm ASEAN chỉ có dữ liệu lịch sử).
+
+---
+
+## 7. Quy tắc Replay, Dữ liệu đến trễ, Idempotency & Edge Cases
+
+1. **Ranh giới dữ liệu thật vs giả lập (Replay namespace):** Mọi bản ghi sinh từ `iot_simulator.py` bắt buộc gắn `"is_simulated": true` (cả ở `raw.aq`, `alerts` trong Kafka/ES và bảng `alerts` trên PostgreSQL) để Dashboard và báo cáo có thể lọc tách biệt dữ liệu thật với dữ liệu demo.
+2. **Idempotency & Chống trùng khi dừng giữa chừng:**
+   * **HDFS Parquet:** Bật `spark.sql.sources.partitionOverwriteMode=dynamic`, ghi đè theo `(country, year, month)`.
+   * **Spark Structured Streaming:** Mỗi query dùng một thư mục checkpoint riêng trên HDFS (`hdfs://namenode:9000/checkpoints/<query_name>/`) kèm `withWatermark("event_time", "10 minutes")`.
+   * **Elasticsearch & PostgreSQL:** Luôn **UPSERT theo ID ổn định** (`_id = alert_id` hoặc `{station_id}_{window_start}`; PostgreSQL `ON CONFLICT DO UPDATE`).
+   * **Cursor API (`ingest_state`):** Lưu theo khoá kép `(source_name, scope_key)` (VD: `("waqi_api", "VN-HN-001")`) và **chỉ cập nhật cursor sau khi ghi thành công vào Kafka/HDFS**.
+3. **Lọc lỗi cảm biến & Guard cho Baseline / Z-score:**
+   * **Bắt buộc lọc bản ghi lỗi cảm biến (`pm25 < 0` hoặc `pm25 > 1000`) trước khi** tính `station_baseline` (Batch) và trước khi tính trung bình cửa sổ ô nhiễm (Speed); các bản ghi lỗi chỉ đi vào nhánh cảnh báo `SENSOR_FAULT`.
+   * Khi tính Z-score ở Speed Layer: **chỉ kích hoạt `ZSCORE_SPIKE`** nếu `sample_count >= 30` và `baseline_std >= 1.0` (tránh chia cho `0` hoặc báo giả khi trạm mới có quá ít mẫu lịch sử). Trạm chưa đủ baseline chỉ áp dụng luật ngưỡng cứng `THRESHOLD_EXCEEDED`.
