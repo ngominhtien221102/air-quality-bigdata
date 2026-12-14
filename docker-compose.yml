@@ -256,6 +256,17 @@ services:
   # ---------------------------------------------------------------------------
   # 4. Spark 3.5.3 Standalone (Batch + Structured Streaming + MLlib)
   # ---------------------------------------------------------------------------
+  spark-ivy-init:
+    image: alpine:3.20
+    container_name: aq-spark-ivy-init
+    profiles: ["spark", "all"]
+    restart: "no"
+    command: ["sh", "-c", "mkdir -p /opt/spark-ivy/cache /opt/spark-ivy/jars && chown -R 185:185 /opt/spark-ivy && chmod -R 775 /opt/spark-ivy"]
+    volumes:
+      - spark_ivy_cache:/opt/spark-ivy
+    networks:
+      - bigdata-net
+
   spark-master:
     image: apache/spark:3.5.3-python3
     container_name: aq-spark-master
@@ -276,7 +287,6 @@ services:
       - "127.0.0.1:4040:4040"   # Spark Application UI (khi chay spark-submit trong container)
     environment:
       HOME: /tmp
-      SPARK_SUBMIT_OPTS: -Divy.cache.dir=/tmp/.ivy2
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
       PG_HOST: ${PG_HOST:-}
       PG_PORT: ${PG_PORT:-11818}
@@ -287,10 +297,14 @@ services:
       PG_URI: ${PG_URI:-}
       PG_JDBC_URL: ${PG_JDBC_URL:-}
     volumes:
+      - ./config/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
       - ./spark/jobs:/opt/spark-jobs:ro
       - ./tests:/opt/tests:ro
       - ./data:/opt/data
-      - spark_ivy_cache:/tmp/.ivy2
+      - spark_ivy_cache:/opt/spark-ivy
+    depends_on:
+      spark-ivy-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080', timeout=3)\" || exit 1"]
       interval: 15s
@@ -329,11 +343,14 @@ services:
       PG_URI: ${PG_URI:-}
       PG_JDBC_URL: ${PG_JDBC_URL:-}
     volumes:
+      - ./config/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
       - ./spark/jobs:/opt/spark-jobs:ro
       - ./tests:/opt/tests:ro
       - ./data:/opt/data
-      - spark_ivy_cache:/tmp/.ivy2
+      - spark_ivy_cache:/opt/spark-ivy
     depends_on:
+      spark-ivy-init:
+        condition: service_completed_successfully
       spark-master:
         condition: service_healthy
     healthcheck:

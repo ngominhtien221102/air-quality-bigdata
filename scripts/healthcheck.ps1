@@ -105,6 +105,7 @@ foreach ($c in $requiredContainers) {
 # 1B. Init Containers bat buoc
 $requiredInits = @()
 if ($needKafka)   { $requiredInits += "aq-kafka-init" }
+if ($needSpark)   { $requiredInits += "aq-spark-ivy-init" }
 if ($needServing) { $requiredInits += "aq-es-init" }
 
 if ($requiredInits.Count -gt 0) {

@@ -31,7 +31,7 @@ Lần đầu clone repo về (nếu chưa có `.env`):
 Copy-Item .env.example .env
 ```
 
-* Profile `all` gồm **10 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`) — **không bao gồm** `yarn` và `jupyter`.
+* Profile `all` gồm **11 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`) — **không bao gồm** `yarn` và `jupyter`.
 * Mọi cổng mở ra máy Host đều chỉ lắng nghe trên **`127.0.0.1`** (an toàn khi chạy demo trên mạng công cộng).
 * Đường chạy đã kiểm chứng chính thức: **Windows 10/11 + Docker Desktop (WSL2) + PowerShell**.
 
@@ -117,11 +117,12 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 .\scripts\healthcheck.ps1 -Profile all -CheckDb # Kiểm tra thêm PostgreSQL (TLS + login + 4 bảng)
 ```
 
-**Chạy Smoke Test hạ tầng từ đầu đến cuối (Unit test đơn vị + HDFS Parquet + ES `geo_point`):**
+**Chạy Smoke Test hạ tầng từ đầu đến cuối (Unit test đơn vị + HDFS Parquet + Kafka produce/consume + ES `geo_point` + Ivy cache):**
 ```powershell
 docker exec -it aq-spark-master /opt/spark/bin/spark-submit `
   --master spark://spark-master:7077 `
   --total-executor-cores 2 `
+  --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3 `
   /opt/spark-jobs/smoke_test.py
 ```
 
@@ -129,7 +130,7 @@ docker exec -it aq-spark-master /opt/spark/bin/spark-submit `
 Luôn giới hạn `--total-executor-cores 2 --executor-memory 1g` cho mỗi job để Speed job không chiếm hết core của Batch job.
 * Connector chuẩn cho Spark `3.5.3` (Scala `2.12`):
   `--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3,org.postgresql:postgresql:42.7.4`
-  *(Cache Ivy đã mount vào volume `spark_ivy_cache:/tmp/.ivy2` nên không phải tải lại nhiều lần và không bị lỗi quyền ghi).*
+  *(Volume `spark_ivy_cache:/opt/spark-ivy` đã được `spark-ivy-init` cấp quyền UID `185` và cấu hình sẵn trong `config/spark-defaults.conf`, nên lần chạy thứ 2 trở đi sẽ dùng lại JAR từ cache mà không cần tải lại).*
 Hoặc xem nhanh trạng thái `healthy / unhealthy` của các container:
 ```powershell
 docker compose --profile all ps
