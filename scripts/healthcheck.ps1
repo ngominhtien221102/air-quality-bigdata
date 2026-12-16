@@ -1,12 +1,4 @@
-﻿# =============================================================================
-# Readiness & Liveness Healthcheck (profile-aware) — Air Quality Big Data
-# Cach chay:
-#   .\scripts\healthcheck.ps1                     # Doc COMPOSE_PROFILES (shell env -> .env -> all)
-#   .\scripts\healthcheck.ps1 -Profile kafka      # Chi kiem tra profile kafka
-#   .\scripts\healthcheck.ps1 -Profile all -CheckDb  # Kiem tra them PostgreSQL (TLS + login + 4 bang)
-# =============================================================================
-
-param(
+﻿param(
     [string]$Profile = "",
     [switch]$CheckDb,
     [int]$WaitSeconds = 0
@@ -17,7 +9,6 @@ $RootDir = Split-Path -Parent $PSScriptRoot
 $EnvFile = Join-Path $RootDir ".env"
 $script:HasFailure = $false
 
-# Doc bien tu .env (shell env duoc uu tien cao hon, giong hanh vi Docker Compose)
 $envVars = @{}
 if (Test-Path $EnvFile) {
     Get-Content $EnvFile | Where-Object { $_ -match '^[A-Z0-9_]+=' } | ForEach-Object {
@@ -35,7 +26,6 @@ function Get-Cfg {
 
 $esPass = Get-Cfg "ELASTIC_PASSWORD" "changeme"
 
-# Xac dinh danh sach profile (tu choi profile rong)
 if ($PSBoundParameters.ContainsKey("Profile")) {
     $rawProfile = $Profile
 } else {
@@ -64,7 +54,6 @@ $needServing = ($selectedProfiles -contains "all") -or ($selectedProfiles -conta
 
 Write-Host ("`n=== HEALTHCHECK (LIVENESS + READINESS) CHO PROFILE: [{0}] ===" -f ($selectedProfiles -join ", ")) -ForegroundColor Cyan
 
-# 1. Kiem tra Docker Engine & Liveness cua container bat buoc (yeu cau running|healthy)
 Write-Host "`n=== 1. LIVENESS: CONTAINER DOCKER BAT BUOC ===" -ForegroundColor Cyan
 $dockerInfo = docker info 2>&1
 if ($LASTEXITCODE -ne 0) {
@@ -102,7 +91,6 @@ foreach ($c in $requiredContainers) {
     }
 }
 
-# 1B. Init Containers bat buoc
 $requiredInits = @()
 if ($needKafka)   { $requiredInits += "aq-kafka-init" }
 if ($needSpark)   { $requiredInits += "aq-spark-ivy-init" }
@@ -122,7 +110,6 @@ if ($requiredInits.Count -gt 0) {
     }
 }
 
-# 2. Readiness: Kiem tra luong du lieu thuc te san sang
 Write-Host "`n=== 2. READINESS: KIEM TRA LUONG DU LIEU SAN SANG ===" -ForegroundColor Cyan
 
 function Invoke-LocalJson {
@@ -135,7 +122,6 @@ function Invoke-LocalJson {
     return Invoke-RestMethod -Uri $Url -Headers $headers -TimeoutSec 4
 }
 
-# 2.1 HDFS Readiness: Live DataNodes >= 1 & Safe Mode OFF
 if ($needHdfs) {
     $safeMode = docker exec aq-namenode hdfs dfsadmin -safemode get 2>$null
     $report = docker exec aq-namenode hdfs dfsadmin -report 2>$null
@@ -149,7 +135,6 @@ if ($needHdfs) {
     }
 }
 
-# 2.2 YARN Readiness (chi khi dung profile yarn)
 if ($needYarn) {
     try {
         $yarnInfo = Invoke-LocalJson "http://127.0.0.1:8088/ws/v1/cluster/metrics"
@@ -166,7 +151,6 @@ if ($needYarn) {
     }
 }
 
-# 2.3 Kafka Readiness: 3 topics dung so partition & tat ca partition co Leader
 if ($needKafka) {
     $expectedTopics = @{ "raw.aq" = 3; "raw.wx" = 3; "alerts" = 1 }
     foreach ($t in $expectedTopics.Keys) {
@@ -195,7 +179,6 @@ if ($needKafka) {
     }
 }
 
-# 2.4 Spark Readiness: Master JSON bao aliveworkers >= 1
 if ($needSpark) {
     try {
         $sparkJson = Invoke-LocalJson "http://127.0.0.1:8080/json/"
@@ -213,7 +196,6 @@ if ($needSpark) {
     }
 }
 
-# 2.5 Jupyter Readiness
 if ($needJupyter) {
     try {
         $jup = Invoke-WebRequest -Uri "http://127.0.0.1:8888/api" -TimeoutSec 3 -UseBasicParsing
@@ -224,7 +206,6 @@ if ($needJupyter) {
     }
 }
 
-# 2.6 Elasticsearch & Kibana Readiness: ES cluster status phai la green hoac yellow (FAIL neu red!)
 if ($needServing) {
     try {
         $esHealth = Invoke-LocalJson "http://127.0.0.1:9200/_cluster/health" -User "elastic" -Pass $esPass
@@ -249,7 +230,6 @@ if ($needServing) {
     }
 }
 
-# 3. Kiem tra PostgreSQL tich hop (chi chay khi truyen co -CheckDb: xac minh TLS + login + 4 bang)
 if ($CheckDb) {
     Write-Host "`n=== 3. TICH HOP POSTGRESQL (TLS + LOGIN + SCHEMA) ===" -ForegroundColor Cyan
     $pgUri = Get-Cfg "PG_URI" ""
