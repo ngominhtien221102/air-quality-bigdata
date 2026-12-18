@@ -13,6 +13,13 @@ air-quality-infra/
 │   └── hadoop.env         # Cấu hình HDFS + YARN tối ưu RAM local
 ├── docs/
 │   └── SCHEMA_CONTRACT.md # Hợp đồng JSON Schema, Kafka topics, HDFS & DB (ĐỌC ĐẦU TIÊN)
+├── ingestion/             # Module thu thập dữ liệu (Vai trò A: ASEAN + 3 miền Việt Nam)
+│   ├── stations_catalog.py     # Danh mục 43 trạm (20 đô thị 3 miền VN + 6 ASEAN + 17 OpenAQ)
+│   ├── normalizer.py           # Chuẩn hoá đơn vị (km/h -> m/s, US EPA AQI, WAQI guard)
+│   ├── seed_stations_pg.py     # Nạp danh mục trạm vào PostgreSQL (UPSERT)
+│   ├── fetch_openmeteo_asean.py# Kéo AQ + Thời tiết lịch sử (20 TP VN + 6 ASEAN, miễn phí)
+│   ├── download_openaq_asean.py# Kéo CSV.gz lịch sử từ OpenAQ S3 Archive (ASEAN)
+│   └── iot_simulator.py        # Giả lập cảm biến IoT replay vào Kafka raw.aq (+ inject sự cố)
 ├── sql/
 │   └── init_tables.sql    # Script khởi tạo 4 bảng PostgreSQL (Aiven Cloud)
 ├── scripts/
@@ -124,6 +131,21 @@ docker exec -it aq-spark-master /opt/spark/bin/spark-submit `
   --total-executor-cores 2 `
   --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3 `
   /opt/spark-jobs/smoke_test.py
+```
+
+**Thu thập dữ liệu mở rộng (ASEAN + 20 thành phố 3 miền Việt Nam + Thời tiết):**
+```powershell
+# 1. Nạp danh mục 43 trạm vào bảng stations trên PostgreSQL
+python ingestion/seed_stations_pg.py
+
+# 2. Kéo dữ liệu AQ + Thời tiết lịch sử từ Open-Meteo (miễn phí, tự đổi gió km/h -> m/s)
+python ingestion/fetch_openmeteo_asean.py --start 2024-01-01 --end 2024-12-31 --record-state
+
+# 3. Kéo CSV.gz lịch sử cụm ASEAN từ OpenAQ S3 Archive (không cần AWS key)
+python ingestion/download_openaq_asean.py --years 2023,2024 --months 1,2,3,4,5,6,7,8,9,10,11,12
+
+# 4. Bật IoT Replay Simulator bắn dữ liệu thật vào Kafka raw.aq (+ cài sẵn sự cố để demo Speed Layer)
+python ingestion/iot_simulator.py --rate 20 --max-events 200 --inject-spike --inject-fault
 ```
 
 **Lưu ý khi chạy song song Batch và Speed trên cùng Spark Worker (4 cores / 3 GiB):**

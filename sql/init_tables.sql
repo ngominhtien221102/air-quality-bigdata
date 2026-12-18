@@ -80,6 +80,27 @@ CREATE TABLE IF NOT EXISTS ingest_state (
 
 ALTER TABLE ingest_state ADD COLUMN IF NOT EXISTS scope_key VARCHAR(64) NOT NULL DEFAULT 'ALL';
 
+-- Upgrade legacy PK (source_name) -> composite PK (source_name, scope_key) idempotently
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+        WHERE c.conrelid = 'ingest_state'::regclass
+          AND c.contype = 'p'
+        GROUP BY c.conname
+        HAVING COUNT(*) = 1
+    ) THEN
+        ALTER TABLE ingest_state DROP CONSTRAINT ingest_state_pkey;
+        ALTER TABLE ingest_state ADD PRIMARY KEY (source_name, scope_key);
+    END IF;
+END $$;
+
 INSERT INTO schema_migrations (version, description)
 VALUES ('001_init_tables', 'Initial schema: stations, station_baseline, alerts (is_simulated), ingest_state (scope_key)')
+ON CONFLICT (version) DO NOTHING;
+
+INSERT INTO schema_migrations (version, description)
+VALUES ('002_ingest_state_composite_pk', 'Upgrade ingest_state primary key to (source_name, scope_key)')
 ON CONFLICT (version) DO NOTHING;
