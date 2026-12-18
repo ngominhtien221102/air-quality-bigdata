@@ -1,20 +1,26 @@
 """Isolated end-to-end infrastructure smoke test (run inside aq-spark-master):
 1. Unit normalization checks (Open-Meteo km/h -> m/s, WAQI AQI != ug/m3).
 2. Spark Standalone -> HDFS Parquet dynamic partition overwrite (isolated by run_id,
-   replication=1, exact ID/value checks + untouched control partition + strict cleanup).
-3. Kafka produce & consume round-trip on dedicated topic `smoke.probe` (never pollutes `raw.aq`).
-4. Spark Executor -> Elasticsearch `_bulk` HTTP write into isolated `alerts-smoke-<run_id>`,
-   verifying `geo_point` mapping AND `green` index health (number_of_replicas=0) + strict cleanup.
+   actual Parquet file replication==1 check, exact ID/value checks + control partition + strict cleanup).
+3. Kafka produce & consume round-trip on dedicated topic `smoke.probe` (1h retention, never pollutes `raw.aq`).
+4. Spark Executor -> Elasticsearch `_bulk` write via shared `es_sink` module into `alerts-smoke-<run_id>`,
+   verifying `geo_point` mapping AND `green` index health + strict cleanup (even on partial error).
 """
 
 import base64
 import json
 import os
+import sys
+import urllib.error
 import urllib.request
 import uuid
 
+sys.path.insert(0, "/opt/spark-jobs")
+
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
+
+from es_sink import write_partition_to_es
 
 
 def check(condition: bool, message: str) -> None:
@@ -36,59 +42,44 @@ def normalize_waqi_pm25_aqi(iaqi_pm25: int) -> dict:
     }
 
 
-def es_request(method: str, path: str, payload=None, raw_body: bytes = None, content_type: str = "application/json"):
+def es_request(method: str, path: str, payload=None, allow_404: bool = False):
     es_url = os.environ.get("ES_URL", "http://elasticsearch:9200").rstrip("/")
     es_pass = os.environ.get("ELASTIC_PASSWORD", "changeme")
     auth = "Basic " + base64.b64encode(f"elastic:{es_pass}".encode("utf-8")).decode("ascii")
     headers = {"Authorization": auth}
-    data = raw_body
+    data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
-    if data is not None:
-        headers["Content-Type"] = content_type
+        headers["Content-Type"] = "application/json"
     req = urllib.request.Request(f"{es_url}{path}", data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        body = resp.read().decode("utf-8")
-        return resp.status, json.loads(body) if body else {}
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = resp.read().decode("utf-8")
+            return resp.status, json.loads(body) if body else {}
+    except urllib.error.HTTPError as exc:
+        if allow_404 and exc.code == 404:
+            return 404, None
+        raise
 
 
-def write_partition_to_es_bulk(rows_iter, index_name: str, es_url: str, es_pass: str):
-    """Standard Spark -> Elasticsearch 8.17 sink using Bulk HTTP API inside foreachPartition."""
-    lines = []
-    for r in rows_iter:
-        doc = {
-            "alert_id": r["alert_id"],
-            "station_id": r["station_id"],
-            "country": r["country"],
-            "city": r["city"],
-            "location": {"lat": float(r["lat"]), "lon": float(r["lon"])},
-            "window_start": r["window_start"],
-            "window_end": r["window_end"],
-            "detected_at": r["detected_at"],
-            "alert_type": r["alert_type"],
-            "severity": r["severity"],
-            "metric": r["metric"],
-            "observed_value": float(r["observed_value"]),
-            "aqi": int(r["aqi"]),
-            "is_simulated": bool(r["is_simulated"]),
-            "message": r["message"],
-        }
-        lines.append(json.dumps({"index": {"_index": index_name, "_id": doc["alert_id"]}}))
-        lines.append(json.dumps(doc))
-    if not lines:
-        return
-    body = ("\n".join(lines) + "\n").encode("utf-8")
-    auth = "Basic " + base64.b64encode(f"elastic:{es_pass}".encode("utf-8")).decode("ascii")
-    req = urllib.request.Request(
-        f"{es_url.rstrip('/')}/_bulk?refresh=true",
-        data=body,
-        headers={"Authorization": auth, "Content-Type": "application/x-ndjson"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        res = json.loads(resp.read().decode("utf-8"))
-        if res.get("errors"):
-            raise RuntimeError(f"Elasticsearch bulk write errors: {res}")
+def alert_row_to_doc(r) -> dict:
+    return {
+        "alert_id": r["alert_id"],
+        "station_id": r["station_id"],
+        "country": r["country"],
+        "city": r["city"],
+        "location": {"lat": float(r["lat"]), "lon": float(r["lon"])},
+        "window_start": r["window_start"],
+        "window_end": r["window_end"],
+        "detected_at": r["detected_at"],
+        "alert_type": r["alert_type"],
+        "severity": r["severity"],
+        "metric": r["metric"],
+        "observed_value": float(r["observed_value"]),
+        "aqi": int(r["aqi"]),
+        "is_simulated": bool(r["is_simulated"]),
+        "message": r["message"],
+    }
 
 
 def main():
@@ -113,24 +104,20 @@ def main():
     print("  [OK] 36 km/h -> 10.0 m/s; WAQI AQI 120 != 120 ug/m3")
 
     # ------------------------------------------------------------------
-    # 2. Spark -> HDFS Parquet (replication=1, control partition, exact IDs)
+    # 2. Spark -> HDFS Parquet (actual file replication==1, control partition, exact IDs)
     # 3. Kafka produce + consume on dedicated `smoke.probe` topic
-    # 4. Spark foreachPartition -> Elasticsearch `_bulk` write
+    # 4. Spark foreachPartition -> Elasticsearch `_bulk` via shared `es_sink`
     # ------------------------------------------------------------------
-    print("=== 2. Spark -> HDFS Parquet dynamic overwrite & control partition check ===")
+    print("=== 2. Spark -> HDFS Parquet dynamic overwrite & actual file replication check ===")
     spark = (
         SparkSession.builder.appName(f"air-quality-smoke-{run_id}")
         .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
         .getOrCreate()
     )
-    hdfs_created = False
     hdfs_cleanup_err = None
-    es_created = False
     es_cleanup_err = None
+    es_attempted = False
     try:
-        repl = spark.sparkContext._jsc.hadoopConfiguration().get("dfs.replication")
-        check(repl == "1", f"Expected Spark dfs.replication=1, got {repl!r}")
-
         fixture_path = "/opt/tests/fixtures/sample_aq.jsonl"
         df = spark.read.json(fixture_path)
         check(df.count() == 6, f"Expected 6 fixture rows, got {df.count()}")
@@ -160,7 +147,6 @@ def main():
             ["event_id", "station_id", "country", "year", "month", "pm25"],
         )
         control_df.write.mode("overwrite").partitionBy("country", "year", "month").parquet(hdfs_parquet)
-        hdfs_created = True
 
         expected_all = dict(expected_valid)
         expected_all[control_id] = 31.5
@@ -171,7 +157,24 @@ def main():
             reloaded_map = {r["event_id"]: float(r["pm25"]) for r in reloaded_rows}
             check(reloaded_map == expected_all, f"Run {run_idx}: reloaded IDs/values mismatch")
 
-        print("  [OK] HDFS Parquet verified (dfs.replication=1, 5 exact IDs + 1 untouched control partition, 0 duplicates)")
+        # Verify ACTUAL replication factor of written Parquet files on HDFS (not just config!)
+        hadoop_conf = spark._jsc.hadoopConfiguration()
+        parquet_path = spark._jvm.org.apache.hadoop.fs.Path(hdfs_parquet)
+        fs = parquet_path.getFileSystem(hadoop_conf)
+        files_iter = fs.listFiles(parquet_path, True)
+        parquet_files = 0
+        while files_iter.hasNext():
+            fstatus = files_iter.next()
+            name = fstatus.getPath().getName()
+            if name.endswith(".parquet"):
+                parquet_files += 1
+                actual_repl = int(fstatus.getReplication())
+                check(actual_repl == 1, f"HDFS file {name} has actual replication={actual_repl}, expected 1")
+        check(parquet_files >= 1, "No .parquet files found in HDFS output directory")
+        print(
+            f"  [OK] HDFS Parquet verified ({parquet_files} files with actual replication=1, "
+            "5 exact IDs + 1 untouched control partition, 0 duplicates)"
+        )
 
         # ------------------------------------------------------------------
         # 3. Kafka produce & consume on dedicated `smoke.probe` topic
@@ -205,9 +208,9 @@ def main():
         print(f"  [OK] Kafka produce/consume verified on 'smoke.probe' (key={probe_key})")
 
         # ------------------------------------------------------------------
-        # 4. Spark Executor -> Elasticsearch `_bulk` write + green + geo_point check
+        # 4. Spark Executor -> Elasticsearch `_bulk` via shared `es_sink`
         # ------------------------------------------------------------------
-        print(f"=== 4. Spark -> Elasticsearch _bulk write (index '{es_index}') ===")
+        print(f"=== 4. Spark -> Elasticsearch _bulk via es_sink (index '{es_index}') ===")
         alert_df = spark.createDataFrame(
             [
                 (
@@ -235,8 +238,19 @@ def main():
                 "severity", "metric", "observed_value", "aqi", "is_simulated", "message",
             ],
         )
-        alert_df.foreachPartition(lambda it: write_partition_to_es_bulk(it, es_index, es_url, es_pass))
-        es_created = True
+        es_attempted = True
+        alert_df.foreachPartition(
+            lambda it: write_partition_to_es(
+                it,
+                index_name=es_index,
+                to_doc_fn=alert_row_to_doc,
+                id_field="alert_id",
+                es_url=es_url,
+                es_password=es_pass,
+                batch_size=100,
+                refresh=True,
+            )
+        )
 
         _, mapping = es_request("GET", f"/{es_index}/_mapping/field/location")
         loc_type = mapping[es_index]["mappings"]["location"]["mapping"]["location"]["type"]
@@ -245,21 +259,23 @@ def main():
         _, health = es_request("GET", f"/_cluster/health/{es_index}")
         idx_status = health.get("status")
         check(idx_status == "green", f"Expected green index status (number_of_replicas=0), got {idx_status!r}")
-        print(f"  [OK] Spark -> ES _bulk verified: index='{es_index}', mapping=geo_point, status={idx_status}")
+        print(f"  [OK] Spark -> ES _bulk verified via es_sink: index='{es_index}', mapping=geo_point, status={idx_status}")
     finally:
-        if hdfs_created:
-            try:
-                hadoop_conf = spark._jsc.hadoopConfiguration()
-                path_obj = spark._jvm.org.apache.hadoop.fs.Path(hdfs_run_dir)
-                fs = path_obj.getFileSystem(hadoop_conf)
+        # Always attempt HDFS run_dir cleanup if it exists (even after partial failure)
+        try:
+            hadoop_conf = spark._jsc.hadoopConfiguration()
+            path_obj = spark._jvm.org.apache.hadoop.fs.Path(hdfs_run_dir)
+            fs = path_obj.getFileSystem(hadoop_conf)
+            if fs.exists(path_obj):
                 if not fs.delete(path_obj, True):
                     hdfs_cleanup_err = f"HDFS delete returned False for {hdfs_run_dir}"
-            except Exception as exc:
-                hdfs_cleanup_err = f"HDFS cleanup error for {hdfs_run_dir}: {exc}"
+        except Exception as exc:
+            hdfs_cleanup_err = f"HDFS cleanup error for {hdfs_run_dir}: {exc}"
         spark.stop()
-        if es_created:
+        # Always attempt ES index cleanup if write was attempted (ignore 404 if index was never created)
+        if es_attempted:
             try:
-                es_request("DELETE", f"/{es_index}")
+                es_request("DELETE", f"/{es_index}", allow_404=True)
             except Exception as exc:
                 es_cleanup_err = f"Elasticsearch cleanup failed for {es_index}: {exc}"
 

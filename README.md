@@ -23,8 +23,12 @@ air-quality-infra/
 ├── sql/
 │   └── init_tables.sql    # Script khởi tạo 4 bảng PostgreSQL (Aiven Cloud)
 ├── scripts/
-│   └── healthcheck.ps1    # Kiểm tra sức khoẻ toàn cụm 1 lệnh
-├── spark/jobs/            # Đặt các file .py PySpark (mount vào /opt/spark-jobs)
+│   ├── es_init.py         # Khởi tạo Basic Auth + 3 ES Index Templates (geo_point, replicas=0)
+│   ├── init_pg.py         # Khởi tạo / migrate 4 bảng PostgreSQL an toàn từ .env
+│   └── healthcheck.ps1    # Kiểm tra Liveness + Readiness theo profile
+├── spark/jobs/            # Đặt các file .py PySpark (mount read-only vào /opt/spark-jobs)
+│   ├── es_sink.py         # Module ghi chung Spark -> ES _bulk HTTP (batching + retry)
+│   └── smoke_test.py      # Smoke test hạ tầng cô lập theo run_id
 ├── notebooks/             # Đặt notebook EDA / MLlib (mount vào JupyterLab)
 └── data/                  # Đặt dữ liệu mẫu cục bộ (mount vào /opt/data)
 ```
@@ -39,11 +43,16 @@ Copy-Item .env.example .env
 pip install -r requirements.txt
 ```
 
-**Khởi tạo 4 bảng PostgreSQL (chạy 1 lần trên DB Cloud mới hoặc khi có migration mới):**
+**Khởi tạo / migrate 4 bảng PostgreSQL (chạy 1 lần trên DB mới hoặc khi có migration mới):**
 ```powershell
-python -c "import os, pathlib, psycopg2; [os.environ.setdefault(*l.split('=',1)) for l in pathlib.Path('.env').read_text().splitlines() if l and not l.startswith('#') and '=' in l]; c=psycopg2.connect(os.environ['PG_URI']); c.autocommit=True; c.cursor().execute(pathlib.Path('sql/init_tables.sql').read_text(encoding='utf-8')); print('PostgreSQL schema initialized!')"
+python scripts/init_pg.py
 ```
 *(Hoặc mở file [sql/init_tables.sql](sql/init_tables.sql) và bấm Execute trong DBeaver.)*
+
+**Khi đồng đội đã bật stack cũ và vừa `git pull` bản mới** (bắt buộc chạy lại init containers để cập nhật ES template `replicas=0` và topic `smoke.probe`):
+```powershell
+docker compose --profile all up -d --force-recreate es-init kafka-init spark-ivy-init
+```
 
 * Profile `all` gồm **11 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`) — **không bao gồm** `yarn` và `jupyter`.
 * Mọi cổng mở ra máy Host đều chỉ lắng nghe trên **`127.0.0.1`** (an toàn khi chạy demo trên mạng công cộng).
@@ -103,10 +112,10 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 
 | Thành phần | Khi chạy code trên **máy host** (VD: Python Simulator) | Khi chạy code **bên trong Docker** (VD: Spark job, Jupyter) |
 | --- | --- | --- |
-| **Kafka Bootstrap** | `localhost:29092` | `kafka:9092` |
-| **HDFS** | `hdfs://localhost:9000` | `hdfs://namenode:9000` |
-| **Spark Master** | `spark://localhost:7077` | `spark://spark-master:7077` |
-| **Elasticsearch** | `http://localhost:9200` (Basic Auth: `elastic:changeme`) | `http://elasticsearch:9200` (Basic Auth: `elastic:changeme`) |
+| **Kafka Bootstrap** | `127.0.0.1:29092` | `kafka:9092` |
+| **HDFS** | Chỉ dùng Web UI `http://127.0.0.1:9870` *(đọc/ghi file chạy trong container)* | `hdfs://namenode:9000` |
+| **Spark Master** | Chỉ dùng Web UI `http://127.0.0.1:8080` *(submit job qua `docker exec aq-spark-master`)* | `spark://spark-master:7077` |
+| **Elasticsearch** | `http://127.0.0.1:9200` (Basic Auth: `elastic:changeme`) | `http://elasticsearch:9200` (Basic Auth: `elastic:changeme`) |
 | **PostgreSQL (Aiven Cloud)** | Đọc từ `.env` (`PG_URI`, có `?sslmode=require`) | Đọc biến môi trường `PG_JDBC_URL`, `PG_USER`, `PG_PASSWORD` đã gắn sẵn trong Spark & Jupyter |
 
 > **Lưu ý khi dùng Spark đọc/ghi PostgreSQL (Aiven Cloud):**
@@ -124,19 +133,20 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 
 ## 5. Một số lệnh thao tác nhanh
 
-**Kiểm tra sức khoẻ (Liveness + Readiness) theo profile:**
+**Kiểm tra sức khoẻ (Liveness + Readiness) theo profile (không bị chặn bởi Windows ExecutionPolicy):**
 ```powershell
-.\scripts\healthcheck.ps1                       # Kiểm tra theo COMPOSE_PROFILES trong .env
-.\scripts\healthcheck.ps1 -Profile kafka        # Chỉ kiểm tra dịch vụ thuộc profile kafka
-.\scripts\healthcheck.ps1 -Profile all -CheckDb # Kiểm tra thêm PostgreSQL (TLS + login + 4 bảng)
+powershell -ExecutionPolicy Bypass -File .\scripts\healthcheck.ps1                       # Theo COMPOSE_PROFILES trong .env
+powershell -ExecutionPolicy Bypass -File .\scripts\healthcheck.ps1 -Profile kafka        # Chỉ kiểm tra profile kafka
+powershell -ExecutionPolicy Bypass -File .\scripts\healthcheck.ps1 -Profile all -CheckDb # Kiểm tra thêm PostgreSQL
 ```
 
-**Chạy Smoke Test hạ tầng từ đầu đến cuối (Unit test đơn vị + HDFS Parquet + Kafka produce/consume + ES `geo_point` + Ivy cache):**
+**Chạy Smoke Test hạ tầng từ đầu đến cuối (Unit test đơn vị + HDFS Parquet `replication=1` thật + Kafka `smoke.probe` + Spark→ES `_bulk` `green/geo_point`):**
 ```powershell
 docker exec -it aq-spark-master /opt/spark/bin/spark-submit `
   --master spark://spark-master:7077 `
   --total-executor-cores 2 `
   --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3 `
+  --py-files /opt/spark-jobs/es_sink.py `
   /opt/spark-jobs/smoke_test.py
 ```
 
@@ -160,7 +170,7 @@ Luôn giới hạn `--total-executor-cores 2 --executor-memory 1g` cho mỗi job
 * Connector chuẩn cho Spark `3.5.3` (Scala `2.12`):
   `--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3,org.postgresql:postgresql:42.7.4`
   *(Volume `spark_ivy_cache:/opt/spark-ivy` đã được `spark-ivy-init` cấp quyền UID `185` và cấu hình sẵn trong `config/spark-defaults.conf`, nên lần chạy thứ 2 trở đi sẽ dùng lại JAR từ cache mà không cần tải lại).*
-* **Đường ghi chuẩn Spark → Elasticsearch 8.17:** Dùng **Elasticsearch `_bulk` HTTP API** trong `foreachPartition` (Batch) hoặc `foreachBatch` (Streaming) với Basic Auth `elastic:$ELASTIC_PASSWORD` và `_id` cố định để upsert an toàn (xem mẫu đã smoke-test sẵn trong `spark/jobs/smoke_test.py`). Không cần cài thêm JAR `elasticsearch-spark`.
+* **Module ghi chuẩn Spark → Elasticsearch 8.17 (`spark/jobs/es_sink.py`):** Dùng `write_partition_to_es(...)` trong `foreachPartition` / `foreachBatch` (đã có chia batch `batch_size=500`, `refresh=False` mặc định, và retry với exponential backoff khi ES trả `429`/`503`). Truyền `--py-files /opt/spark-jobs/es_sink.py` khi `spark-submit`.
 Hoặc xem nhanh trạng thái `healthy / unhealthy` của các container:
 ```powershell
 docker compose --profile all ps
@@ -168,27 +178,20 @@ docker compose --profile all ps
 
 **Kiểm tra Elasticsearch đã lên chưa:**
 ```powershell
-curl.exe -u elastic:changeme http://localhost:9200
+curl.exe -u elastic:changeme http://127.0.0.1:9200/_cluster/health
 ```
 
-**Đẩy 1 file dữ liệu từ `./data` lên HDFS:**
+**Đẩy dữ liệu mẫu từ `./data/openmeteo/aq` lên HDFS:**
 ```powershell
-docker exec -it aq-namenode hdfs dfs -mkdir -p /data/raw
-docker exec -it aq-namenode hdfs dfs -put /opt/data/sample.csv /data/raw/
-```
-
-**Chạy thử 1 Spark job đặt trong `./spark/jobs/test.py`:**
-```powershell
-docker exec -it aq-spark-master /opt/spark/bin/spark-submit `
-  --master spark://spark-master:7077 `
-  /opt/spark-jobs/test.py
+docker exec -it aq-namenode hdfs dfs -mkdir -p /data/raw/openmeteo_aq
+docker exec -it aq-namenode hdfs dfs -put -f /opt/data/openmeteo/aq/*.jsonl /data/raw/openmeteo_aq/
 ```
 
 ---
 
 ## 6. Mẹo tối ưu cho máy 16 GB RAM (Windows WSL2)
 
-1. Tạo/sửa file `C:\Users\<TenUser>\.wslconfig` để giới hạn RAM WSL2 (tránh treo Windows):
+1. Tạo/sửa file `C:\Users\<TenUser>\.wslconfig` để nâng RAM WSL2 lên **10 GB** trước khi demo chạy song song Batch + Speed (mặc định WSL2 chỉ cấp ~7.7 GB, dễ thiếu RAM khi bật full stack):
    ```ini
    [wsl2]
    memory=10GB
@@ -196,4 +199,4 @@ docker exec -it aq-spark-master /opt/spark/bin/spark-submit `
    swap=4GB
    ```
    Sau đó mở PowerShell chạy `wsl --shutdown` và mở lại Docker Desktop.
-2. Khi làm demo full 4 biểu đồ Kibana, sửa trong `.env`: `ES_HEAP_SIZE=1g` rồi khởi động lại profile `serving` để Elasticsearch chạy mượt hơn.
+2. Khi demo Dashboard Kibana trên tập dữ liệu lớn, sửa trong `.env`: `ES_HEAP_SIZE=1g` rồi khởi động lại profile `serving` (`docker compose --profile serving up -d`) để Elasticsearch chạy mượt hơn.
