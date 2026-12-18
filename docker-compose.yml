@@ -199,6 +199,7 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic raw.aq --partitions 3 --replication-factor 1
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic raw.wx --partitions 3 --replication-factor 1
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic alerts --partitions 1 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic smoke.probe --partitions 1 --replication-factor 1
 
         check_partitions() {
           topic="$$1"
@@ -224,6 +225,7 @@ services:
         check_partitions raw.aq 3
         check_partitions raw.wx 3
         check_partitions alerts 1
+        check_partitions smoke.probe 1
     networks:
       - bigdata-net
 

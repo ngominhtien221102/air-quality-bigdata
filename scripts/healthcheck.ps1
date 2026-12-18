@@ -152,7 +152,7 @@ if ($needYarn) {
 }
 
 if ($needKafka) {
-    $expectedTopics = @{ "raw.aq" = 3; "raw.wx" = 3; "alerts" = 1 }
+    $expectedTopics = @{ "raw.aq" = 3; "raw.wx" = 3; "alerts" = 1; "smoke.probe" = 1 }
     foreach ($t in $expectedTopics.Keys) {
         $exp = $expectedTopics[$t]
         $desc = docker exec aq-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic $t 2>$null

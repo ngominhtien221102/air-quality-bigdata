@@ -36,7 +36,14 @@ air-quality-infra/
 Lần đầu clone repo về (nếu chưa có `.env`):
 ```powershell
 Copy-Item .env.example .env
+pip install -r requirements.txt
 ```
+
+**Khởi tạo 4 bảng PostgreSQL (chạy 1 lần trên DB Cloud mới hoặc khi có migration mới):**
+```powershell
+python -c "import os, pathlib, psycopg2; [os.environ.setdefault(*l.split('=',1)) for l in pathlib.Path('.env').read_text().splitlines() if l and not l.startswith('#') and '=' in l]; c=psycopg2.connect(os.environ['PG_URI']); c.autocommit=True; c.cursor().execute(pathlib.Path('sql/init_tables.sql').read_text(encoding='utf-8')); print('PostgreSQL schema initialized!')"
+```
+*(Hoặc mở file [sql/init_tables.sql](sql/init_tables.sql) và bấm Execute trong DBeaver.)*
 
 * Profile `all` gồm **11 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`) — **không bao gồm** `yarn` và `jupyter`.
 * Mọi cổng mở ra máy Host đều chỉ lắng nghe trên **`127.0.0.1`** (an toàn khi chạy demo trên mạng công cộng).
@@ -83,7 +90,7 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 | **HDFS NameNode UI** | http://localhost:9870 | Không cần |
 | **YARN ResourceManager UI** | http://localhost:8088 | Không cần *(chỉ bật ở profile `yarn`)* |
 | **YARN HistoryServer UI** | http://localhost:8188 | Không cần *(chỉ bật ở profile `yarn`)* |
-| **Kafka UI** | http://localhost:8085 | Không cần *(tự tạo sẵn `raw.aq`, `raw.wx`, `alerts`)* |
+| **Kafka UI** | http://localhost:8085 | Không cần *(tự tạo sẵn `raw.aq`, `raw.wx`, `alerts`, `smoke.probe`)* |
 | **Spark Master UI** | http://localhost:8080 | Không cần |
 | **Spark Worker UI** | http://localhost:8081 | Không cần |
 | **JupyterLab (PySpark)** | http://localhost:8888 | Token: `bigdata` *(sửa trong `.env`)* |
@@ -153,6 +160,7 @@ Luôn giới hạn `--total-executor-cores 2 --executor-memory 1g` cho mỗi job
 * Connector chuẩn cho Spark `3.5.3` (Scala `2.12`):
   `--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3,org.postgresql:postgresql:42.7.4`
   *(Volume `spark_ivy_cache:/opt/spark-ivy` đã được `spark-ivy-init` cấp quyền UID `185` và cấu hình sẵn trong `config/spark-defaults.conf`, nên lần chạy thứ 2 trở đi sẽ dùng lại JAR từ cache mà không cần tải lại).*
+* **Đường ghi chuẩn Spark → Elasticsearch 8.17:** Dùng **Elasticsearch `_bulk` HTTP API** trong `foreachPartition` (Batch) hoặc `foreachBatch` (Streaming) với Basic Auth `elastic:$ELASTIC_PASSWORD` và `_id` cố định để upsert an toàn (xem mẫu đã smoke-test sẵn trong `spark/jobs/smoke_test.py`). Không cần cài thêm JAR `elasticsearch-spark`.
 Hoặc xem nhanh trạng thái `healthy / unhealthy` của các container:
 ```powershell
 docker compose --profile all ps

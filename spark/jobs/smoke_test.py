@@ -1,16 +1,15 @@
 """Isolated end-to-end infrastructure smoke test (run inside aq-spark-master):
 1. Unit normalization checks (Open-Meteo km/h -> m/s, WAQI AQI != ug/m3).
 2. Spark Standalone -> HDFS Parquet dynamic partition overwrite (isolated by run_id,
-   with exact ID/value verification + untouched control partition + strict cleanup).
-3. Kafka produce & consume round-trip via Spark Kafka connector (isolated by run_id).
-4. Elasticsearch isolated alerts-smoke-<run_id> write + geo_point mapping check + strict cleanup.
+   replication=1, exact ID/value checks + untouched control partition + strict cleanup).
+3. Kafka produce & consume round-trip on dedicated topic `smoke.probe` (never pollutes `raw.aq`).
+4. Spark Executor -> Elasticsearch `_bulk` HTTP write into isolated `alerts-smoke-<run_id>`,
+   verifying `geo_point` mapping AND `green` index health (number_of_replicas=0) + strict cleanup.
 """
 
 import base64
 import json
 import os
-import sys
-import urllib.error
 import urllib.request
 import uuid
 
@@ -37,19 +36,59 @@ def normalize_waqi_pm25_aqi(iaqi_pm25: int) -> dict:
     }
 
 
-def es_request(method: str, path: str, payload=None):
+def es_request(method: str, path: str, payload=None, raw_body: bytes = None, content_type: str = "application/json"):
     es_url = os.environ.get("ES_URL", "http://elasticsearch:9200").rstrip("/")
     es_pass = os.environ.get("ELASTIC_PASSWORD", "changeme")
     auth = "Basic " + base64.b64encode(f"elastic:{es_pass}".encode("utf-8")).decode("ascii")
     headers = {"Authorization": auth}
-    data = None
+    data = raw_body
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
-        headers["Content-Type"] = "application/json"
+    if data is not None:
+        headers["Content-Type"] = content_type
     req = urllib.request.Request(f"{es_url}{path}", data=data, headers=headers, method=method)
     with urllib.request.urlopen(req, timeout=15) as resp:
         body = resp.read().decode("utf-8")
         return resp.status, json.loads(body) if body else {}
+
+
+def write_partition_to_es_bulk(rows_iter, index_name: str, es_url: str, es_pass: str):
+    """Standard Spark -> Elasticsearch 8.17 sink using Bulk HTTP API inside foreachPartition."""
+    lines = []
+    for r in rows_iter:
+        doc = {
+            "alert_id": r["alert_id"],
+            "station_id": r["station_id"],
+            "country": r["country"],
+            "city": r["city"],
+            "location": {"lat": float(r["lat"]), "lon": float(r["lon"])},
+            "window_start": r["window_start"],
+            "window_end": r["window_end"],
+            "detected_at": r["detected_at"],
+            "alert_type": r["alert_type"],
+            "severity": r["severity"],
+            "metric": r["metric"],
+            "observed_value": float(r["observed_value"]),
+            "aqi": int(r["aqi"]),
+            "is_simulated": bool(r["is_simulated"]),
+            "message": r["message"],
+        }
+        lines.append(json.dumps({"index": {"_index": index_name, "_id": doc["alert_id"]}}))
+        lines.append(json.dumps(doc))
+    if not lines:
+        return
+    body = ("\n".join(lines) + "\n").encode("utf-8")
+    auth = "Basic " + base64.b64encode(f"elastic:{es_pass}".encode("utf-8")).decode("ascii")
+    req = urllib.request.Request(
+        f"{es_url.rstrip('/')}/_bulk?refresh=true",
+        data=body,
+        headers={"Authorization": auth, "Content-Type": "application/x-ndjson"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+        if res.get("errors"):
+            raise RuntimeError(f"Elasticsearch bulk write errors: {res}")
 
 
 def main():
@@ -57,6 +96,8 @@ def main():
     hdfs_run_dir = f"hdfs://namenode:9000/data/smoke_test/run_{run_id}"
     hdfs_parquet = f"{hdfs_run_dir}/aq_parquet"
     es_index = f"alerts-smoke-{run_id}"
+    es_url = os.environ.get("ES_URL", "http://elasticsearch:9200").rstrip("/")
+    es_pass = os.environ.get("ELASTIC_PASSWORD", "changeme")
     print(f"Starting isolated smoke test run_id={run_id}")
 
     # ------------------------------------------------------------------
@@ -72,8 +113,9 @@ def main():
     print("  [OK] 36 km/h -> 10.0 m/s; WAQI AQI 120 != 120 ug/m3")
 
     # ------------------------------------------------------------------
-    # 2. Spark Standalone -> HDFS Parquet (with control partition & ID checks)
-    # 3. Kafka produce + consume round-trip (via spark-sql-kafka)
+    # 2. Spark -> HDFS Parquet (replication=1, control partition, exact IDs)
+    # 3. Kafka produce + consume on dedicated `smoke.probe` topic
+    # 4. Spark foreachPartition -> Elasticsearch `_bulk` write
     # ------------------------------------------------------------------
     print("=== 2. Spark -> HDFS Parquet dynamic overwrite & control partition check ===")
     spark = (
@@ -83,18 +125,19 @@ def main():
     )
     hdfs_created = False
     hdfs_cleanup_err = None
+    es_created = False
+    es_cleanup_err = None
     try:
+        repl = spark.sparkContext._jsc.hadoopConfiguration().get("dfs.replication")
+        check(repl == "1", f"Expected Spark dfs.replication=1, got {repl!r}")
+
         fixture_path = "/opt/tests/fixtures/sample_aq.jsonl"
         df = spark.read.json(fixture_path)
-        total_raw = df.count()
-        check(total_raw == 6, f"Expected 6 fixture rows, got {total_raw}")
+        check(df.count() == 6, f"Expected 6 fixture rows, got {df.count()}")
 
-        faults_rows = df.filter((F.col("pm25") < 0) | (F.col("pm25") > 1000)).select("event_id", "pm25").collect()
+        faults_rows = df.filter((F.col("pm25") < 0) | (F.col("pm25") > 1000)).select("event_id").collect()
         fault_ids = {r["event_id"] for r in faults_rows}
-        check(
-            fault_ids == {"vn-dn-001_1797148800"},
-            f"Expected exact fault ID {{'vn-dn-001_1797148800'}}, got {fault_ids}",
-        )
+        check(fault_ids == {"vn-dn-001_1797148800"}, f"Unexpected fault IDs: {fault_ids}")
 
         valid = (
             df.filter((F.col("pm25") >= 0) & (F.col("pm25") <= 1000))
@@ -111,7 +154,6 @@ def main():
             "sg-001_1797148800": 14.0,
         }
 
-        # Write a control partition (LA / 2025 / 11) that MUST survive subsequent dynamic overwrites
         control_id = f"la-vte-control_{run_id}"
         control_df = spark.createDataFrame(
             [(control_id, "LA-VTE-001", "LA", 2025, 11, 31.5)],
@@ -120,59 +162,35 @@ def main():
         control_df.write.mode("overwrite").partitionBy("country", "year", "month").parquet(hdfs_parquet)
         hdfs_created = True
 
-        # Write 2026/12 partitions TWICE to verify dynamic overwrite:
-        # - no duplicates in 2026/12
-        # - control partition LA/2025/11 remains untouched
         expected_all = dict(expected_valid)
         expected_all[control_id] = 31.5
-
         for run_idx in (1, 2):
             valid.write.mode("overwrite").partitionBy("country", "year", "month").parquet(hdfs_parquet)
             reloaded_rows = spark.read.parquet(hdfs_parquet).select("event_id", "pm25").collect()
-            check(
-                len(reloaded_rows) == len(expected_all),
-                f"Run {run_idx}: expected {len(expected_all)} rows, got {len(reloaded_rows)}",
-            )
+            check(len(reloaded_rows) == len(expected_all), f"Run {run_idx}: row count mismatch")
             reloaded_map = {r["event_id"]: float(r["pm25"]) for r in reloaded_rows}
-            check(
-                reloaded_map == expected_all,
-                f"Run {run_idx}: reloaded IDs/values mismatch: got {reloaded_map}, expected {expected_all}",
-            )
+            check(reloaded_map == expected_all, f"Run {run_idx}: reloaded IDs/values mismatch")
 
-        print("  [OK] HDFS Parquet dynamic overwrite verified (5 exact IDs + 1 untouched control partition, 0 duplicates)")
+        print("  [OK] HDFS Parquet verified (dfs.replication=1, 5 exact IDs + 1 untouched control partition, 0 duplicates)")
 
         # ------------------------------------------------------------------
-        # 3. Kafka produce & consume round-trip via Spark Kafka connector
+        # 3. Kafka produce & consume on dedicated `smoke.probe` topic
         # ------------------------------------------------------------------
-        print("=== 3. Kafka produce & consume round-trip (topic raw.aq) ===")
+        print("=== 3. Kafka produce & consume round-trip (dedicated topic 'smoke.probe') ===")
         probe_key = f"SMOKE-{run_id}"
-        probe_payload = json.dumps(
-            {
-                "event_id": f"smoke_{run_id}",
-                "station_id": probe_key,
-                "country": "VN",
-                "city": "Hanoi",
-                "lat": 21.0285,
-                "lon": 105.8542,
-                "event_time": "2026-12-13T08:00:00Z",
-                "pm25": 45.0,
-                "aqi": 124,
-                "source": "smoke_test",
-                "is_simulated": True,
-            }
-        )
+        probe_payload = json.dumps({"event_id": f"smoke_{run_id}", "station_id": probe_key, "is_simulated": True})
         kafka_in = spark.createDataFrame([(probe_key, probe_payload)], ["key", "value"])
         (
             kafka_in.selectExpr("CAST(key AS STRING)", "CAST(value AS STRING)")
             .write.format("kafka")
             .option("kafka.bootstrap.servers", "kafka:9092")
-            .option("topic", "raw.aq")
+            .option("topic", "smoke.probe")
             .save()
         )
         kafka_out = (
             spark.read.format("kafka")
             .option("kafka.bootstrap.servers", "kafka:9092")
-            .option("subscribe", "raw.aq")
+            .option("subscribe", "smoke.probe")
             .option("startingOffsets", "earliest")
             .option("endingOffsets", "latest")
             .load()
@@ -182,62 +200,71 @@ def main():
         )
         check(
             len(kafka_out) == 1 and kafka_out[0]["value"] == probe_payload,
-            f"Kafka round-trip failed for key={probe_key}, got {len(kafka_out)} records",
+            f"Kafka round-trip failed on smoke.probe for key={probe_key}",
         )
-        print(f"  [OK] Kafka produce/consume verified on 'raw.aq' (key={probe_key})")
+        print(f"  [OK] Kafka produce/consume verified on 'smoke.probe' (key={probe_key})")
+
+        # ------------------------------------------------------------------
+        # 4. Spark Executor -> Elasticsearch `_bulk` write + green + geo_point check
+        # ------------------------------------------------------------------
+        print(f"=== 4. Spark -> Elasticsearch _bulk write (index '{es_index}') ===")
+        alert_df = spark.createDataFrame(
+            [
+                (
+                    f"VN-HN-001_{run_id}_ZSCORE_SPIKE",
+                    "VN-HN-001",
+                    "VN",
+                    "Hanoi",
+                    21.0285,
+                    105.8542,
+                    "2026-12-13T08:00:00Z",
+                    "2026-12-13T08:05:00Z",
+                    "2026-12-13T08:05:12Z",
+                    "ZSCORE_SPIKE",
+                    "HIGH",
+                    "pm25",
+                    210.0,
+                    260,
+                    True,
+                    f"Spark bulk smoke alert {run_id}",
+                )
+            ],
+            [
+                "alert_id", "station_id", "country", "city", "lat", "lon",
+                "window_start", "window_end", "detected_at", "alert_type",
+                "severity", "metric", "observed_value", "aqi", "is_simulated", "message",
+            ],
+        )
+        alert_df.foreachPartition(lambda it: write_partition_to_es_bulk(it, es_index, es_url, es_pass))
+        es_created = True
+
+        _, mapping = es_request("GET", f"/{es_index}/_mapping/field/location")
+        loc_type = mapping[es_index]["mappings"]["location"]["mapping"]["location"]["type"]
+        check(loc_type == "geo_point", f"Expected geo_point for {es_index}, got {loc_type}")
+
+        _, health = es_request("GET", f"/_cluster/health/{es_index}")
+        idx_status = health.get("status")
+        check(idx_status == "green", f"Expected green index status (number_of_replicas=0), got {idx_status!r}")
+        print(f"  [OK] Spark -> ES _bulk verified: index='{es_index}', mapping=geo_point, status={idx_status}")
     finally:
         if hdfs_created:
             try:
                 hadoop_conf = spark._jsc.hadoopConfiguration()
                 path_obj = spark._jvm.org.apache.hadoop.fs.Path(hdfs_run_dir)
                 fs = path_obj.getFileSystem(hadoop_conf)
-                deleted = fs.delete(path_obj, True)
-                if not deleted:
+                if not fs.delete(path_obj, True):
                     hdfs_cleanup_err = f"HDFS delete returned False for {hdfs_run_dir}"
             except Exception as exc:
                 hdfs_cleanup_err = f"HDFS cleanup error for {hdfs_run_dir}: {exc}"
         spark.stop()
-
-    if hdfs_cleanup_err:
-        raise RuntimeError(hdfs_cleanup_err)
-
-    # ------------------------------------------------------------------
-    # 4. Elasticsearch isolated index write + geo_point mapping check + strict cleanup
-    # ------------------------------------------------------------------
-    print(f"=== 4. Elasticsearch geo_point check (index '{es_index}') ===")
-    smoke_alert = {
-        "alert_id": f"VN-HN-001_{run_id}_ZSCORE_SPIKE",
-        "station_id": "VN-HN-001",
-        "country": "VN",
-        "city": "Hanoi",
-        "location": {"lat": 21.0285, "lon": 105.8542},
-        "window_start": "2026-12-13T08:00:00Z",
-        "window_end": "2026-12-13T08:05:00Z",
-        "detected_at": "2026-12-13T08:05:12Z",
-        "alert_type": "ZSCORE_SPIKE",
-        "severity": "HIGH",
-        "metric": "pm25",
-        "observed_value": 210.0,
-        "aqi": 260,
-        "is_simulated": True,
-        "message": f"Smoke test alert {run_id}",
-    }
-    es_created = False
-    es_cleanup_err = None
-    try:
-        es_request("PUT", f"/{es_index}/_doc/smoke-{run_id}?refresh=true", payload=smoke_alert)
-        es_created = True
-        _, mapping = es_request("GET", f"/{es_index}/_mapping/field/location")
-        loc_type = mapping[es_index]["mappings"]["location"]["mapping"]["location"]["type"]
-        check(loc_type == "geo_point", f"Expected geo_point for {es_index}, got {loc_type}")
-        print(f"  [OK] Elasticsearch '{es_index}' auto-mapped location as geo_point")
-    finally:
         if es_created:
             try:
                 es_request("DELETE", f"/{es_index}")
             except Exception as exc:
                 es_cleanup_err = f"Elasticsearch cleanup failed for {es_index}: {exc}"
 
+    if hdfs_cleanup_err:
+        raise RuntimeError(hdfs_cleanup_err)
     if es_cleanup_err:
         raise RuntimeError(es_cleanup_err)
 

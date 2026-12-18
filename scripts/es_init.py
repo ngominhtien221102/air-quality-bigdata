@@ -61,6 +61,10 @@ def main():
         "aqi_batch_hourly_tpl": {
             "index_patterns": ["aqi_batch_*"],
             "template": {
+                "settings": {
+                    "number_of_shards": 1,
+                    "number_of_replicas": 0,
+                },
                 "mappings": {
                     "properties": {
                         "station_id": {"type": "keyword"},
@@ -79,6 +83,10 @@ def main():
         "aqi_rt_5m_tpl": {
             "index_patterns": ["aqi_rt_*"],
             "template": {
+                "settings": {
+                    "number_of_shards": 1,
+                    "number_of_replicas": 0,
+                },
                 "mappings": {
                     "properties": {
                         "station_id": {"type": "keyword"},
@@ -97,6 +105,10 @@ def main():
         "alerts_tpl": {
             "index_patterns": ["alerts", "alerts-*"],
             "template": {
+                "settings": {
+                    "number_of_shards": 1,
+                    "number_of_replicas": 0,
+                },
                 "mappings": {
                     "properties": {
                         "alert_id": {"type": "keyword"},
