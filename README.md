@@ -19,6 +19,8 @@ air-quality-infra/
 │   ├── seed_stations_pg.py     # Nạp danh mục trạm vào PostgreSQL (UPSERT)
 │   ├── fetch_openmeteo_asean.py# Kéo AQ + Thời tiết lịch sử (20 TP VN + 6 ASEAN, miễn phí)
 │   ├── download_openaq_asean.py# Kéo CSV.gz lịch sử từ OpenAQ S3 Archive (ASEAN)
+│   ├── upload_to_hdfs.py       # Đẩy dữ liệu staging từ data/ lên HDFS /data/raw/
+│   ├── fetch_realtime_api.py   # Gọi API thời gian thực (Open-Meteo + WAQI) -> Kafka raw.aq/raw.wx
 │   └── iot_simulator.py        # Giả lập cảm biến IoT replay vào Kafka raw.aq (+ inject sự cố)
 ├── sql/
 │   └── init_tables.sql    # Script khởi tạo 4 bảng PostgreSQL (Aiven Cloud)
@@ -161,7 +163,13 @@ python ingestion/fetch_openmeteo_asean.py --start 2024-01-01 --end 2024-12-31 --
 # 3. Kéo CSV.gz lịch sử cụm ASEAN từ OpenAQ S3 Archive (không cần AWS key)
 python ingestion/download_openaq_asean.py --years 2023,2024 --months 1,2,3,4,5,6,7,8,9,10,11,12
 
-# 4. Bật IoT Replay Simulator bắn dữ liệu thật vào Kafka raw.aq (+ cài sẵn sự cố để demo Speed Layer)
+# 4. Đẩy dữ liệu đã tải từ data/ lên HDFS (/data/raw/)
+python ingestion/upload_to_hdfs.py
+
+# 5. Kéo API thời gian thực (Open-Meteo AQ/Weather + WAQI nếu có token) -> Kafka raw.aq & raw.wx
+python ingestion/fetch_realtime_api.py --scope vn --once --record-state
+
+# 6. Bật IoT Replay Simulator bắn dữ liệu thật vào Kafka raw.aq (+ cài sẵn sự cố để demo Speed Layer)
 python ingestion/iot_simulator.py --rate 20 --max-events 200 --inject-spike --inject-fault
 ```
 
