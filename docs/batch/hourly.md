@@ -1,4 +1,4 @@
-# Phase 3 – AQ theo giờ và Elasticsearch
+# AQ theo giờ và Elasticsearch
 
 **COMPLETE IN SANDBOX**. [Lệnh và stdout](hourly-evidence.md) ghi lại hai bộ Parquet cũ, không tải lại dữ liệu. Chỉ giữ một index demo quý I/2024, tên chính xác là `aqi_batch_sandbox_10ce9f7d-3728-4b02-984c-0ec207a2b962`. Không dùng wildcard trong Kibana vì sẽ trộn các lần thử.
 
