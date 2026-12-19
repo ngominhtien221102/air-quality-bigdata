@@ -1,0 +1,1012 @@
+{
+  "files": {
+    "a0f2a4db9e0d929883466dbed07a389462e4951a943117ce0c0c05f64063bd93": {
+      "bytes": 757793,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "open_meteo",
+          "VN",
+          "VN-CT-001",
+          "2024-01",
+          744
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-CT-001",
+          "2024-02",
+          696
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-CT-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/aq/VN_VN-CT-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/6572c737-c1c5-4609-9589-f00a628d5db5/raw/openmeteo_aq/VN_VN-CT-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/ee7121cd-ae30-4a74-a402-9c6ee0210de5/raw/openmeteo_aq/VN_VN-CT-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/f94d5ee4-a13a-42a4-85cd-9b46d8878394/raw/openmeteo_aq/VN_VN-CT-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "829bd4a3cbb31b0ecf2321d674a69678c337dc410db27bff6cb36da4141b31c3": {
+      "bytes": 758663,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "open_meteo",
+          "VN",
+          "VN-DN-001",
+          "2024-01",
+          744
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-DN-001",
+          "2024-02",
+          696
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-DN-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/aq/VN_VN-DN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/6572c737-c1c5-4609-9589-f00a628d5db5/raw/openmeteo_aq/VN_VN-DN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/ee7121cd-ae30-4a74-a402-9c6ee0210de5/raw/openmeteo_aq/VN_VN-DN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/f94d5ee4-a13a-42a4-85cd-9b46d8878394/raw/openmeteo_aq/VN_VN-DN-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "afce398a151fcefdf49a50c8bf0ee83ff6ce276af53a022f7e6d5347ce3a8e17": {
+      "bytes": 785614,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "open_meteo",
+          "VN",
+          "VN-HCM-001",
+          "2024-01",
+          744
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-HCM-001",
+          "2024-02",
+          696
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-HCM-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/aq/VN_VN-HCM-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/6572c737-c1c5-4609-9589-f00a628d5db5/raw/openmeteo_aq/VN_VN-HCM-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/ee7121cd-ae30-4a74-a402-9c6ee0210de5/raw/openmeteo_aq/VN_VN-HCM-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/f94d5ee4-a13a-42a4-85cd-9b46d8878394/raw/openmeteo_aq/VN_VN-HCM-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "70c39934a860b4da69097cec858cbb0df2329133ad01f0f8f97fc9beaf39436d": {
+      "bytes": 758175,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "open_meteo",
+          "VN",
+          "VN-HN-001",
+          "2024-01",
+          744
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-HN-001",
+          "2024-02",
+          696
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-HN-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/aq/VN_VN-HN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/6572c737-c1c5-4609-9589-f00a628d5db5/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/ee7121cd-ae30-4a74-a402-9c6ee0210de5/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/f94d5ee4-a13a-42a4-85cd-9b46d8878394/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "3d09f124437a9375e063eec542458127ec0e785e5743080e008d9d30ca6edd8c": {
+      "bytes": 765297,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "open_meteo",
+          "VN",
+          "VN-HP-001",
+          "2024-01",
+          744
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-HP-001",
+          "2024-02",
+          696
+        ],
+        [
+          "open_meteo",
+          "VN",
+          "VN-HP-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/aq/VN_VN-HP-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/6572c737-c1c5-4609-9589-f00a628d5db5/raw/openmeteo_aq/VN_VN-HP-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/ee7121cd-ae30-4a74-a402-9c6ee0210de5/raw/openmeteo_aq/VN_VN-HP-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/f94d5ee4-a13a-42a4-85cd-9b46d8878394/raw/openmeteo_aq/VN_VN-HP-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "fc5d70ce6bfe55dcaf1397a84e12aa39777069b285845ebf36895b2fed4021bb": {
+      "bytes": 566260,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "weather",
+          "VN",
+          "VN-CT-001",
+          "2024-01",
+          744
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-CT-001",
+          "2024-02",
+          696
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-CT-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/wx/VN_VN-CT-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/1a572251-0383-4cfc-a2d8-c1482d9f8c54/raw/openmeteo_wx/VN_VN-CT-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/93d6a076-6b1f-4610-b3c4-410fe1674677/raw/openmeteo_wx/VN_VN-CT-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/9e3c5293-93b1-4d51-8787-bd19e353ca02/raw/openmeteo_wx/VN_VN-CT-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "f344b962ba044728923d8ef0fd6919a5f18817292abfa62dca6d144311d52726": {
+      "bytes": 566568,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "weather",
+          "VN",
+          "VN-DN-001",
+          "2024-01",
+          744
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-DN-001",
+          "2024-02",
+          696
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-DN-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/wx/VN_VN-DN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/1a572251-0383-4cfc-a2d8-c1482d9f8c54/raw/openmeteo_wx/VN_VN-DN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/93d6a076-6b1f-4610-b3c4-410fe1674677/raw/openmeteo_wx/VN_VN-DN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/9e3c5293-93b1-4d51-8787-bd19e353ca02/raw/openmeteo_wx/VN_VN-DN-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "b42c501d85e7f43cb0728b75ed3eefc4912237d61acaa813f7d0641a70df8594": {
+      "bytes": 588469,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "weather",
+          "VN",
+          "VN-HCM-001",
+          "2024-01",
+          744
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-HCM-001",
+          "2024-02",
+          696
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-HCM-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/wx/VN_VN-HCM-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/1a572251-0383-4cfc-a2d8-c1482d9f8c54/raw/openmeteo_wx/VN_VN-HCM-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/93d6a076-6b1f-4610-b3c4-410fe1674677/raw/openmeteo_wx/VN_VN-HCM-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/9e3c5293-93b1-4d51-8787-bd19e353ca02/raw/openmeteo_wx/VN_VN-HCM-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "55884aee8ca432616503cf6dd15270d844f9dbf22dec47caf3e85a84b8758eb4": {
+      "bytes": 561946,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "weather",
+          "VN",
+          "VN-HN-001",
+          "2024-01",
+          744
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-HN-001",
+          "2024-02",
+          696
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-HN-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/wx/VN_VN-HN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/1a572251-0383-4cfc-a2d8-c1482d9f8c54/raw/openmeteo_wx/VN_VN-HN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/93d6a076-6b1f-4610-b3c4-410fe1674677/raw/openmeteo_wx/VN_VN-HN-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/9e3c5293-93b1-4d51-8787-bd19e353ca02/raw/openmeteo_wx/VN_VN-HN-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "953147a8e6e09f66d54a4ed99da3ddeae3d0ee065720165a6b0b8e4cd738a4fc": {
+      "bytes": 570411,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "observations": [
+        [
+          "weather",
+          "VN",
+          "VN-HP-001",
+          "2024-01",
+          744
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-HP-001",
+          "2024-02",
+          696
+        ],
+        [
+          "weather",
+          "VN",
+          "VN-HP-001",
+          "2024-03",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "0/wx/VN_VN-HP-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/1a572251-0383-4cfc-a2d8-c1482d9f8c54/raw/openmeteo_wx/VN_VN-HP-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/93d6a076-6b1f-4610-b3c4-410fe1674677/raw/openmeteo_wx/VN_VN-HP-001_2024-01-01_2024-03-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/9e3c5293-93b1-4d51-8787-bd19e353ca02/raw/openmeteo_wx/VN_VN-HP-001_2024-01-01_2024-03-31.jsonl"
+        ]
+      ]
+    },
+    "40b8dc7def386dd8f35bf1e3115b13569fda78825c713804036b9c10a43c8c3e": {
+      "bytes": 228,
+      "first": "2024-01-02T07:00:00+00:00",
+      "last": "2024-01-02T17:00:00+00:00",
+      "observations": [
+        [
+          "openaq",
+          "VN",
+          "OAQ-7441",
+          "2024-01",
+          11
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "1/openaq/country=VN/locationid=7441/location-7441-20240102.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/002efedac8bc491db0e22d99c26da626/raw/openaq/country=VN/locationid=7441/location-7441-20240102.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/0d0d8f0a3ed04b6a8d5925e86c58a62a/raw/openaq/country=VN/locationid=7441/location-7441-20240102.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/0d138a5b8c2a4be9b2967cd41e313e25/raw/openaq/country=VN/locationid=7441/location-7441-20240102.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/12c4047b85614d9d88b7ae3c24fce34e/raw/openaq/country=VN/locationid=7441/location-7441-20240102.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/320f51c7de464c5993fdd1bb9ef3161e/raw/openaq/country=VN/locationid=7441/location-7441-20240102.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/63104ed398b84d7f906d601991dbe33b/raw/openaq/country=VN/locationid=7441/location-7441-20240102.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/89aea85ee6eb42d4851ae20b857e4c13/raw/openaq/country=VN/locationid=7441/location-7441-20240102.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/ceab4b35ec2a4abb9c5473c0ddd9a151/raw/openaq/country=VN/locationid=7441/location-7441-20240102.csv.gz"
+        ]
+      ]
+    },
+    "0c8083fb6d2a339ccec3fb7e6d350f851c2a142e5fa9f58f86ecd807070d873a": {
+      "bytes": 303,
+      "first": "2024-01-02T18:00:00+00:00",
+      "last": "2024-01-03T17:00:00+00:00",
+      "observations": [
+        [
+          "openaq",
+          "VN",
+          "OAQ-7441",
+          "2024-01",
+          24
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "1/openaq/country=VN/locationid=7441/location-7441-20240103.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/002efedac8bc491db0e22d99c26da626/raw/openaq/country=VN/locationid=7441/location-7441-20240103.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/0d0d8f0a3ed04b6a8d5925e86c58a62a/raw/openaq/country=VN/locationid=7441/location-7441-20240103.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/0d138a5b8c2a4be9b2967cd41e313e25/raw/openaq/country=VN/locationid=7441/location-7441-20240103.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/12c4047b85614d9d88b7ae3c24fce34e/raw/openaq/country=VN/locationid=7441/location-7441-20240103.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/320f51c7de464c5993fdd1bb9ef3161e/raw/openaq/country=VN/locationid=7441/location-7441-20240103.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/63104ed398b84d7f906d601991dbe33b/raw/openaq/country=VN/locationid=7441/location-7441-20240103.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/89aea85ee6eb42d4851ae20b857e4c13/raw/openaq/country=VN/locationid=7441/location-7441-20240103.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/ceab4b35ec2a4abb9c5473c0ddd9a151/raw/openaq/country=VN/locationid=7441/location-7441-20240103.csv.gz"
+        ]
+      ]
+    },
+    "5f6ff5421b9011f143a5ae1b53e951cf1aca4db55a2574e0141136eda24a2be5": {
+      "bytes": 302,
+      "first": "2024-01-03T18:00:00+00:00",
+      "last": "2024-01-04T17:00:00+00:00",
+      "observations": [
+        [
+          "openaq",
+          "VN",
+          "OAQ-7441",
+          "2024-01",
+          24
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "1/openaq/country=VN/locationid=7441/location-7441-20240104.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/002efedac8bc491db0e22d99c26da626/raw/openaq/country=VN/locationid=7441/location-7441-20240104.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/0d0d8f0a3ed04b6a8d5925e86c58a62a/raw/openaq/country=VN/locationid=7441/location-7441-20240104.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/0d138a5b8c2a4be9b2967cd41e313e25/raw/openaq/country=VN/locationid=7441/location-7441-20240104.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/12c4047b85614d9d88b7ae3c24fce34e/raw/openaq/country=VN/locationid=7441/location-7441-20240104.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/320f51c7de464c5993fdd1bb9ef3161e/raw/openaq/country=VN/locationid=7441/location-7441-20240104.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/63104ed398b84d7f906d601991dbe33b/raw/openaq/country=VN/locationid=7441/location-7441-20240104.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/89aea85ee6eb42d4851ae20b857e4c13/raw/openaq/country=VN/locationid=7441/location-7441-20240104.csv.gz"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/ceab4b35ec2a4abb9c5473c0ddd9a151/raw/openaq/country=VN/locationid=7441/location-7441-20240104.csv.gz"
+        ]
+      ]
+    },
+    "391561a3c7317d5c17ba7e91285571ba65e189359e20ff3bff571e0dd35db7a7": {
+      "bytes": 258123,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "observations": [
+        [
+          "open_meteo",
+          "VN",
+          "VN-HN-001",
+          "2024-01",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "1/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/0d0d8f0a3ed04b6a8d5925e86c58a62a/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/0d138a5b8c2a4be9b2967cd41e313e25/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/506f5513e41f40edaeb2c74d9739cf24/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/89aea85ee6eb42d4851ae20b857e4c13/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/c46e38456c694be3bab7cf9a5f58e249/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/c58d6db90357431aa25e0037bb7a53e9/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/ceab4b35ec2a4abb9c5473c0ddd9a151/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ],
+        [
+          "hdfs",
+          "/data/batch-tests/fca325001ad64db19895b3326d47a14e/raw/openmeteo_aq/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ]
+      ]
+    },
+    "670989998f4fa79534507881f5f1285c96d6c15ea723af3501b3ce1629e1abb4": {
+      "bytes": 191323,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "observations": [
+        [
+          "weather",
+          "VN",
+          "VN-HN-001",
+          "2024-01",
+          744
+        ]
+      ],
+      "copies": [
+        [
+          "local",
+          "1/wx/VN_VN-HN-001_2024-01-01_2024-01-31.jsonl"
+        ]
+      ]
+    }
+  },
+  "coverage": [
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-CT-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-CT-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-CT-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-DN-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-DN-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-DN-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-HCM-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-HCM-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-HCM-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-HN-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-HN-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-HN-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-HP-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-HP-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "open_meteo",
+      "country": "VN",
+      "station": "VN-HP-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "openaq",
+      "country": "VN",
+      "station": "OAQ-7441",
+      "month": "2024-01",
+      "hours": 59,
+      "first": "2024-01-02T07:00:00+00:00",
+      "last": "2024-01-04T17:00:00+00:00",
+      "absent_hours": 685
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-CT-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-CT-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-CT-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-DN-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-DN-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-DN-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-HCM-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-HCM-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-HCM-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-HN-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-HN-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-HN-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-HP-001",
+      "month": "2024-01",
+      "hours": 744,
+      "first": "2024-01-01T00:00:00+00:00",
+      "last": "2024-01-31T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-HP-001",
+      "month": "2024-02",
+      "hours": 696,
+      "first": "2024-02-01T00:00:00+00:00",
+      "last": "2024-02-29T23:00:00+00:00",
+      "absent_hours": 0
+    },
+    {
+      "source": "weather",
+      "country": "VN",
+      "station": "VN-HP-001",
+      "month": "2024-03",
+      "hours": 744,
+      "first": "2024-03-01T00:00:00+00:00",
+      "last": "2024-03-31T23:00:00+00:00",
+      "absent_hours": 0
+    }
+  ],
+  "overlaps": {
+    "repeated_station_hours": 1488,
+    "different_raw_lines": 0
+  },
+  "hdfs_test_files_excluded": {
+    "files": 17,
+    "bytes": 360240
+  }
+}
