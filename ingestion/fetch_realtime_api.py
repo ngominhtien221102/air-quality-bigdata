@@ -4,7 +4,13 @@
       * WAQI / AQICN API if WAQI_TOKEN is set in .env (preserves raw_unit='us_epa_aqi', never fakes pm25).
       * Open-Meteo Current Air Quality API (free, no key) for full 20 VN + 6 ASEAN coverage.
 
-Updates PostgreSQL `ingest_state` ONLY after Kafka producer.flush() succeeds.
+Delivery & dedup rules (SCHEMA_CONTRACT section 7):
+  - A record is sent only if its event_time is newer than the cursor of (source, station);
+    Open-Meteo "current" changes hourly, so polling more often does not resend the same hour.
+  - The cursor (in memory, and in PostgreSQL `ingest_state` with --record-state) advances
+    ONLY for records Kafka acknowledged (future.get() succeeded).
+  - A failing station/API is logged and skipped; it never stops the polling loop.
+    With --once the exit code is 1 if anything failed.
 
 Examples:
     # Run once for Vietnam (20 cities -> raw.aq + raw.wx)
@@ -205,47 +211,109 @@ def record_cursor_pg(rows: list) -> None:
         conn.close()
 
 
-def run_cycle(stations: list, producer, waqi_token: str, dry_run: bool, record_state: bool) -> None:
-    aq_sent = 0
-    wx_sent = 0
-    cursor_rows = []
+def load_cursors_pg() -> dict:
+    """Read last delivered event_time per (source_name, scope_key) from ingest_state."""
+    import psycopg2
+
+    pg_uri = os.environ.get("PG_URI", "").strip()
+    if not pg_uri:
+        print("WARNING: PG_URI not set, starting with empty cursors.", file=sys.stderr)
+        return {}
+    conn = psycopg2.connect(pg_uri, connect_timeout=15)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT source_name, scope_key, last_fetched_at FROM ingest_state "
+                "WHERE source_name = ANY(%s)",
+                (list(REALTIME_SOURCES),),
+            )
+            return {
+                (src, scope): ts.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                for src, scope, ts in cur.fetchall()
+            }
+    finally:
+        conn.close()
+
+
+# Cursor source names written to ingest_state (one cursor per source x station).
+REALTIME_SOURCES = ("open_meteo_rt_aq", "open_meteo_rt_wx", "waqi_rt_aq")
+
+# Fetchers per cursor source: (cursor source, topic, fetch function, Kafka key field).
+FETCHERS = (
+    ("open_meteo_rt_aq", "raw.aq", fetch_openmeteo_current_aq, "station_id"),
+    ("open_meteo_rt_wx", "raw.wx", fetch_openmeteo_current_wx, "city"),
+)
+
+
+def run_cycle(stations: list, producer, waqi_token: str, dry_run: bool, record_state: bool, cursors: dict) -> int:
+    """Fetch every station once, send only records newer than the cursor, advance the
+    cursor only for records Kafka acknowledged. `cursors` is updated in place.
+    Returns the number of failures (fetch errors + undelivered messages)."""
+    counts = {"raw.aq": 0, "raw.wx": 0}
+    skipped = 0
+    failures = 0
+    pending = []  # (future, topic, cursor_key, event_time)
 
     for s in stations:
-        aq_rec = fetch_openmeteo_current_aq(s)
-        if aq_rec:
-            if not dry_run:
-                producer.send("raw.aq", key=aq_rec["station_id"], value=aq_rec)
-            aq_sent += 1
-            cursor_rows.append(("open_meteo_rt_aq", s["station_id"], aq_rec["event_time"], 1))
-
-        wx_rec = fetch_openmeteo_current_wx(s)
-        if wx_rec:
-            if not dry_run:
-                producer.send("raw.wx", key=wx_rec["city"], value=wx_rec)
-            wx_sent += 1
-            cursor_rows.append(("open_meteo_rt_wx", s["station_id"], wx_rec["event_time"], 1))
-
+        jobs = list(FETCHERS)
         if waqi_token and s["country"] == "VN":
+            jobs.append(("waqi_rt_aq", "raw.aq", lambda st: fetch_waqi_aq(st, waqi_token), "station_id"))
+
+        for source, topic, fetch, key_field in jobs:
             try:
-                waqi_rec = fetch_waqi_aq(s, waqi_token)
-                if waqi_rec:
-                    if not dry_run:
-                        producer.send("raw.aq", key=waqi_rec["station_id"], value=waqi_rec)
-                    aq_sent += 1
-                    cursor_rows.append(("waqi_rt_aq", s["station_id"], waqi_rec["event_time"], 1))
+                rec = fetch(s)
             except Exception as exc:
-                print(f"  [WARN] WAQI skipped for {s['station_id']}: {exc}", file=sys.stderr)
+                failures += 1
+                print(f"  [WARN] {source} fetch failed for {s['station_id']}: {exc}", file=sys.stderr)
+                continue
+            if not rec:
+                continue
+            cursor_key = (source, s["station_id"])
+            last = cursors.get(cursor_key)
+            if last is not None and rec["event_time"] <= last:
+                skipped += 1  # same hour already delivered -> do not resend
+                continue
+            if dry_run:
+                counts[topic] += 1
+                continue
+            try:
+                future = producer.send(topic, key=rec[key_field], value=rec)
+            except Exception as exc:
+                failures += 1
+                print(f"  [WARN] send to {topic} failed for {s['station_id']}: {exc}", file=sys.stderr)
+                continue
+            pending.append((future, topic, cursor_key, rec["event_time"]))
 
         time.sleep(0.1)
 
-    if not dry_run and producer is not None:
+    delivered_rows = []
+    if pending:
         producer.flush()
+        for future, topic, cursor_key, event_time in pending:
+            try:
+                future.get(timeout=30)
+            except Exception as exc:
+                failures += 1
+                print(f"  [WARN] delivery to {topic} failed for {cursor_key[1]}: {exc}", file=sys.stderr)
+                continue
+            counts[topic] += 1
+            if event_time > cursors.get(cursor_key, ""):
+                cursors[cursor_key] = event_time
+            delivered_rows.append((cursor_key[0], cursor_key[1], event_time, 1))
 
-    if record_state and not dry_run and cursor_rows:
-        record_cursor_pg(cursor_rows)
+    if record_state and delivered_rows:
+        try:
+            record_cursor_pg(delivered_rows)
+        except Exception as exc:
+            failures += 1
+            print(f"  [WARN] ingest_state update failed (Kafka data is delivered): {exc}", file=sys.stderr)
 
     now_lbl = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    print(f"[{now_lbl}] Realtime cycle done: raw.aq={aq_sent}, raw.wx={wx_sent}" + (" (dry-run)" if dry_run else ""))
+    print(
+        f"[{now_lbl}] Realtime cycle done: raw.aq={counts['raw.aq']}, raw.wx={counts['raw.wx']}, "
+        f"skipped_unchanged={skipped}, failures={failures}" + (" (dry-run)" if dry_run else "")
+    )
+    return failures
 
 
 def main() -> None:
@@ -279,12 +347,29 @@ def main() -> None:
             key_serializer=lambda k: k.encode("utf-8"),
             value_serializer=lambda v: json.dumps(v, ensure_ascii=False).encode("utf-8"),
             acks="all",
+            retries=5,
         )
 
+    # Cursors live in memory across cycles; with --record-state they are also seeded from
+    # and persisted to PostgreSQL so a restarted process does not resend the same hour.
+    cursors = {}
+    if args.record_state and not args.dry_run:
+        try:
+            cursors = load_cursors_pg()
+            print(f"Loaded {len(cursors)} cursors from ingest_state.")
+        except Exception as exc:
+            print(f"WARNING: could not read ingest_state, starting with empty cursors: {exc}", file=sys.stderr)
+
+    exit_code = 0
     try:
         while True:
-            run_cycle(stations, producer, waqi_token, args.dry_run, args.record_state)
+            try:
+                failures = run_cycle(stations, producer, waqi_token, args.dry_run, args.record_state, cursors)
+            except Exception as exc:  # keep polling even if a whole cycle breaks
+                failures = 1
+                print(f"[ERROR] Realtime cycle aborted: {exc}", file=sys.stderr)
             if args.once:
+                exit_code = 1 if failures else 0
                 break
             time.sleep(max(30, args.interval))
     except KeyboardInterrupt:
@@ -293,6 +378,7 @@ def main() -> None:
         if producer is not None:
             producer.flush()
             producer.close()
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":
