@@ -14,6 +14,10 @@ import bundle
 from load_baseline import prepare
 
 HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE.parents[2])]
+from ingestion.fetch_realtime_api import load_env_file  # noqa: E402
+from otel_lite import Telemetry  # noqa: E402
+
 MASTER = "aq-spark-master"
 
 
@@ -125,3 +129,7 @@ if __name__=="__main__":
         status = dict(exit=code,seconds=round(perf_counter()-start,4))
         (work/"status.json").write_text(json.dumps(status))
         print(status,flush=True)
+        load_env_file(HERE.parents[2]/".env")  # for OTEL_EXPORTER_OTLP_ENDPOINT
+        attributes = {"job":"batch-launcher"}
+        Telemetry("batch").metrics([("aq.batch.success",int(code==0),attributes),
+                                    ("aq.batch.seconds",status["seconds"],attributes)])

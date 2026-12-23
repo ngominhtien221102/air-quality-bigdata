@@ -46,7 +46,7 @@ def meteo(raw):
     station = CAT.get(str(d.get("station_id")))
     return station, d.get("event_time"), [
         (p, d[p], "mg/m3" if p == "co" else "ug/m3")
-        for p in FIELDS if d.get(p) is not None], d.get("aqi"), "model"
+        for p in FIELDS if d.get(p) is not None], "model"
 
 
 def openaq(raw):
@@ -62,7 +62,7 @@ def openaq(raw):
     station = OPENAQ_ASEAN_LOCATIONS.get(int(loc)) if re.fullmatch("[0-9]{1,12}", loc) else None
     if not sensor.strip():
         raise ValueError("missing_sensor")
-    return station, stamp, [(p.lower(), value, unit)], None, sensor.strip()
+    return station, stamp, [(p.lower(), value, unit)], sensor.strip()
 
 
 ADAPTERS = {"open_meteo": (meteo, "openmeteo_aq", "*.jsonl"),
@@ -75,7 +75,7 @@ def parse(source, raw, country, period):
         row = ADAPTERS[source][0](raw)
         if row is None:
             return
-        station, stamp, items, aqi, sensor = row
+        station, stamp, items, sensor = row
         if not station:
             raise ValueError("unknown_station")
         try:
@@ -97,7 +97,7 @@ def parse(source, raw, country, period):
             raise ValueError(",".join(errors) or "no_measurements")
         if errors:
             yield ("partial", source, raw, ",".join(errors))
-        yield ("ok", (source, station["station_id"], t), (sensor, good, aqi))
+        yield ("ok", (source, station["station_id"], t), (sensor, good))
     except ValueError as error:
         yield ("full", source, raw, str(error))
 
@@ -106,15 +106,12 @@ def resolve(group):
     (source, sid, t), rows = group
     station = STATIONS[sid]
     values = {p: {} for p in FIELDS}
-    observed = set()
     duplicates = conflicts = 0
-    for sensor, measurements, index in rows:
+    for sensor, measurements in rows:
         for p, v in measurements.items():
             distinct = values[p].setdefault(sensor, set())
             duplicates += int(v in distinct)
             distinct.add(v)
-        if "pm25" in measurements and type(index) is int and 0 <= index <= 500:
-            observed.add(index)
 
     def average(numbers):
         return math.fsum(sorted(numbers)) / len(numbers)
@@ -123,9 +120,8 @@ def resolve(group):
     for sensors in values.values():
         conflicts += sum(len(samples) > 1 for samples in sensors.values())
         means.append(average([average(v) for v in sensors.values()]) if sensors else None)
+    # Always recomputed: files fetched before the AQI table change still carry the old index.
     aqi = pm25_to_us_epa_aqi(means[0])[0] if means[0] is not None else None
-    if len(values["pm25"].get("model", ())) == len(observed) == 1:
-        aqi = observed.pop()
     return ((source, sid, t, build_event_id(sid, t.isoformat()),
             *(station[k] for k in ("city", "region", "lat", "lon")),
             *means, aqi, conflicts), duplicates)
@@ -150,7 +146,10 @@ def rename(fs, path, a, b):
         raise IOError(b)
 
 
-def run(spark, country, period, source, sandbox, shrink=False, confirm_complete=False, routed=False, metrics=None):
+def run(spark, country, period, source, sandbox, shrink=False, confirm_complete=False, routed=False, metrics=None,
+        files=None, may_be_missing=()):
+    """files: optional {source: file name pattern}, to skip raw files that cannot hold this country.
+    may_be_missing: sources confirmed to have no data for this partition."""
     if not re.fullmatch("[A-Z]{2}", country) or not re.fullmatch(r"\d{4}-(0[1-9]|1[012])", period):
         raise ValueError("invalid partition")
     base = ROOT
@@ -174,7 +173,8 @@ def run(spark, country, period, source, sandbox, shrink=False, confirm_complete=
             root = base + "/raw/" + folder
             if routed:
                 root += f"/{country}_{period}"
-            lines = spark.read.option("recursiveFileLookup", True).option("pathGlobFilter", pattern).text(root)
+            lines = spark.read.option("recursiveFileLookup", True).option(
+                "pathGlobFilter", (files or {}).get(name, pattern)).text(root)
             if not routed:
                 records = lines if name != "openaq" else lines.where(~F.col("value").startswith('"location_id",') &
                                                                    ~F.col("value").startswith("location_id,"))
@@ -222,7 +222,7 @@ def run(spark, country, period, source, sandbox, shrink=False, confirm_complete=
         check_counts(old, new, shrink)
         if not sandbox:
             for name, stations in [("open_meteo", CAT.values()), ("openaq", OPENAQ_ASEAN_LOCATIONS.values())]:
-                if any(s["country"] == country for s in stations) and name not in new:
+                if any(s["country"] == country for s in stations) and name not in {*new, *may_be_missing}:
                     raise ValueError("missing applicable source " + name)
         print("publish", target, backup, flush=True)
         if exists:
