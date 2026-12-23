@@ -43,7 +43,7 @@ def synthetic():
     root = base + "/parquet/aq"
     print("SYNTHETIC", base)
     record = dict(source="open_meteo", station_id="VN-HN-001", event_time="2024-01-02T07:00:00Z",
-                  pm25=12, pm10=-1, co=0.2, aqi=50)
+                  pm25=9, pm10=-1, co=0.2, aqi=50)
     lines = [json.dumps(record)] * 2 + ["{}", json.dumps(dict(record, station_id="unknown")),
         json.dumps(dict(record, event_time="2024-02-01T00:00:00Z", pm10=40))]
     write("openmeteo_aq/test.jsonl", "\n".join(lines).encode())

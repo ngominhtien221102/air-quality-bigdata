@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 from ingestion.stations_catalog import (  # noqa: E402
     ASEAN_BENCHMARK_CITIES,
     OPENAQ_ASEAN_LOCATIONS,
+    RETIRED_STATION_IDS,
     VIETNAM_CITIES,
 )
 
@@ -65,9 +66,13 @@ def main() -> None:
         with conn:
             with conn.cursor() as cur:
                 cur.executemany(sql, rows)
-                cur.execute("SELECT country, region, COUNT(*) FROM stations GROUP BY country, region ORDER BY country, region;")
+                # Keep the rows (old alerts may refer to them) but stop showing them as active stations.
+                cur.execute("UPDATE stations SET is_active = FALSE, updated_at = NOW() "
+                            "WHERE station_id = ANY(%s) AND is_active", (RETIRED_STATION_IDS,))
+                retired = cur.rowcount
+                cur.execute("SELECT country, region, COUNT(*) FROM stations WHERE is_active GROUP BY country, region ORDER BY country, region;")
                 summary = cur.fetchall()
-        print(f"Upserted {len(rows)} stations into PostgreSQL successfully!")
+        print(f"Upserted {len(rows)} stations into PostgreSQL successfully! Retired: {retired}")
         for country, region, cnt in summary:
             print(f"  {country:<4} | {region:<8} | {cnt} stations")
     finally:

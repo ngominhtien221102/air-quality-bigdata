@@ -3,12 +3,14 @@ Cross-platform replacement for long docker exec shell commands.
 
 Usage:
     python ingestion/upload_to_hdfs.py
-    python ingestion/upload_to_hdfs.py --include-openaq
+    python ingestion/upload_to_hdfs.py --skip-openaq
 """
 
 import argparse
 import subprocess
 import sys
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,10 +20,42 @@ def run_cmd(cmd: list, check: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, text=True, capture_output=True, check=check)
 
 
+def upload_openaq(container: str, local: Path) -> None:
+    """Upload only new or changed files: there is one small file per station and day, so a full copy takes minutes."""
+    target = "/data/raw/openaq"
+    run_cmd(["docker", "exec", container, "hdfs", "dfs", "-mkdir", "-p", target])
+    listing = run_cmd(["docker", "exec", container, "hdfs", "dfs", "-ls", "-R", target]).stdout
+    sizes = {}
+    for line in listing.splitlines():
+        parts = line.split(None, 7)
+        if len(parts) == 8:
+            sizes[parts[7]] = parts[4]
+    folders = defaultdict(list)
+    for f in sorted(local.rglob("*.csv.gz")):
+        name = f.relative_to(local).as_posix()
+        if sizes.get(f"{target}/{name}") != str(f.stat().st_size):
+            folders[name.rsplit("/", 1)[0]].append(f"/opt/data/openaq/raw/{name}")
+    print(f"Uploading {sum(map(len, folders.values()))} new OpenAQ files -> hdfs://namenode:9000{target}/")
+
+    def put(item: tuple) -> subprocess.CompletedProcess:
+        folder, files = item
+        dest = f"{target}/{folder}"
+        script = f"hdfs dfs -mkdir -p '{dest}' && xargs sh -c 'hdfs dfs -put -f \"$@\" \"{dest}\"' put"
+        return subprocess.run(["docker", "exec", "-i", container, "sh", "-c", script],
+                              input="\n".join(files).encode(), capture_output=True)
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for result in ex.map(put, folders.items()):
+            if result.returncode != 0:
+                print(f"ERROR uploading OpenAQ:\n{result.stderr.decode('utf-8', 'replace')}", file=sys.stderr)
+                sys.exit(1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Upload local data/ files into HDFS /data/raw/")
     parser.add_argument("--container", default="aq-namenode", help="HDFS NameNode container name")
-    parser.add_argument("--include-openaq", action="store_true", help="Also upload data/openaq/raw if present")
+    parser.add_argument("--skip-openaq", action="store_true", help="Do not upload data/openaq/raw")
+    parser.add_argument("--include-openaq", action="store_true", help=argparse.SUPPRESS)  # old option, now the default
     args = parser.parse_args()
 
     # 1. Verify namenode container is running
@@ -50,16 +84,15 @@ def main() -> None:
         hdfs_cmds.append("hdfs dfs -put -f /opt/data/openmeteo/wx/*.jsonl /data/raw/openmeteo_wx/")
 
     openaq_local = ROOT / "data" / "openaq" / "raw"
-    if args.include_openaq and openaq_local.exists() and any(openaq_local.rglob("*.csv.gz")):
-        print("Uploading OpenAQ S3 CSV.gz files -> hdfs://namenode:9000/data/raw/openaq/")
-        hdfs_cmds.append("hdfs dfs -mkdir -p /data/raw/openaq")
-        hdfs_cmds.append("hdfs dfs -put -f /opt/data/openaq/raw/* /data/raw/openaq/")
 
     full_shell = " && ".join(hdfs_cmds)
     up = run_cmd(["docker", "exec", args.container, "sh", "-c", full_shell], check=False)
     if up.returncode != 0:
         print(f"ERROR uploading to HDFS:\n{up.stderr}", file=sys.stderr)
         sys.exit(1)
+
+    if not args.skip_openaq and openaq_local.exists():
+        upload_openaq(args.container, openaq_local)
 
     # Report sizes & under-replicated blocks
     du = run_cmd(["docker", "exec", args.container, "hdfs", "dfs", "-du", "-h", "/data/raw"], check=False)

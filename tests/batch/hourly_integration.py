@@ -41,7 +41,7 @@ def synthetic(spark):
     docs = dict(serialize(r) for r in groups.where("pm25 is not null").collect())
     assert len(docs) == 3
     combined = docs["VN-HN-001_2024-01-31T23:00:00Z"]
-    assert (combined["pm25"], combined["pm10"], combined["aqi"]) == (12., 20., 50)
+    assert (combined["pm25"], combined["pm10"], combined["aqi"]) == (12., 20., 56)
     assert docs["VN-HN-001_2024-02-01T00:00:00Z"]["pm10"] is None
     assert docs["OAQ-7441_2024-01-31T23:00:00Z"]["pm25"] == 7.
     # A real HTTP 200 bulk response with one successful item and one mapping error.
@@ -126,7 +126,7 @@ def readback(name, expected):
                 assert doc[field] == value, (key, field)
     # Independently check two real examples against the applicable breakpoint intervals.
     for key, lower, upper, base in [("VN-HN-001_2024-01-01T00:00:00Z", 35.5, 55.4, 101),
-                                    ("OAQ-7441_2024-01-02T07:00:00Z", 12.1, 35.4, 51)]:
+                                    ("OAQ-7441_2024-01-02T07:00:00Z", 9.1, 35.4, 51)]:
         if key in docs:
             value = round(expected[key]["pm25"], 1)
             assert lower <= value <= upper

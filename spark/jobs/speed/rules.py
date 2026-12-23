@@ -17,27 +17,27 @@ PM25_MIN, PM25_MAX = 0.0, 1000.0
 
 SEVERITY_RANK = {"MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
 
-# US EPA PM2.5 breakpoints, identical to ingestion/normalizer.py
+# US EPA PM2.5 breakpoints in force since 6 May 2024, identical to ingestion/normalizer.py
 _PM25_BREAKPOINTS = [
-    (0.0, 12.0, 0, 50),
-    (12.1, 35.4, 51, 100),
+    (0.0, 9.0, 0, 50),
+    (9.1, 35.4, 51, 100),
     (35.5, 55.4, 101, 150),
-    (55.5, 150.4, 151, 200),
-    (150.5, 250.4, 201, 300),
-    (250.5, 500.4, 301, 500),
+    (55.5, 125.4, 151, 200),
+    (125.5, 225.4, 201, 300),
+    (225.5, 325.4, 301, 500),
 ]
 
 
 def aqi_from_pm25(pm25: Optional[float]) -> Optional[int]:
     if pm25 is None or (isinstance(pm25, float) and math.isnan(pm25)) or pm25 < PM25_MIN or pm25 > PM25_MAX:
         return None
-    c = round(float(pm25), 1)
-    if c > 500.4:
+    # EPA truncates to one decimal, it does not round. The epsilon absorbs binary noise.
+    c = math.floor(float(pm25) * 10 + 1e-6) / 10
+    if c > 325.4:
         return 500
     for c_lo, c_hi, i_lo, i_hi in _PM25_BREAKPOINTS:
         if c_lo <= c <= c_hi:
             return int(round((i_hi - i_lo) / (c_hi - c_lo) * (c - c_lo) + i_lo))
-    # Gaps between breakpoints (e.g. 12.05 rounds to 12.1 above, so only float noise lands here)
     return 500
 
 
@@ -58,7 +58,7 @@ def aqi_level(aqi: Optional[int]) -> Optional[str]:
 
 
 def severity_from_aqi(aqi: Optional[int]) -> str:
-    """151-200 MEDIUM, 201-300 HIGH, >300 CRITICAL (contract example: AQI 248 -> HIGH)."""
+    """151-200 MEDIUM, 201-300 HIGH, >300 CRITICAL (contract example: AQI 273 -> HIGH)."""
     if aqi is not None and aqi > 300:
         return "CRITICAL"
     if aqi is not None and aqi > 200:

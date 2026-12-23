@@ -28,13 +28,23 @@ def types(alerts):
 
 
 def test_aqi_matches_contract_examples():
-    assert rules.aqi_from_pm25(82.4) == 165
-    assert rules.aqi_from_pm25(245.0) == 295
-    assert rules.aqi_from_pm25(12.0) == 50
+    assert rules.aqi_from_pm25(82.4) == 170
+    assert rules.aqi_from_pm25(245.0) == 340
+    assert rules.aqi_from_pm25(9.0) == 50
+    assert rules.aqi_from_pm25(12.0) == 56
     assert rules.aqi_from_pm25(55.5) == 151
     assert rules.aqi_from_pm25(-5) is None
     assert rules.aqi_from_pm25(1200) is None
     assert rules.aqi_from_pm25(800) == 500
+
+
+def test_same_table_as_ingestion():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from ingestion.normalizer import pm25_to_us_epa_aqi
+    for tenth in range(0, 10001):
+        value = tenth / 10 + 0.04
+        if value <= 1000:
+            assert rules.aqi_from_pm25(value) == pm25_to_us_epa_aqi(value)[0], value
 
 
 def test_ids_follow_contract():
@@ -52,7 +62,7 @@ def test_contract_example_spike():
     alerts = rules.evaluate_window(window(pm25=198.5, pm25_min=150, pm25_max=240), GOOD_BASE, NOW)
     assert types(alerts) == ["THRESHOLD_EXCEEDED", "ZSCORE_SPIKE"]
     z = next(a for a in alerts if a["alert_type"] == "ZSCORE_SPIKE")
-    assert z["z_score"] == 7.95 and z["severity"] == "HIGH" and z["aqi"] == 249
+    assert z["z_score"] == 7.95 and z["severity"] == "HIGH" and z["aqi"] == 273
     assert z["location"] == {"lat": 21.0285, "lon": 105.8542}
     assert z["window_start"] == "2026-12-13T08:00:00Z" and z["detected_at"] == "2026-12-13T08:05:12Z"
 
