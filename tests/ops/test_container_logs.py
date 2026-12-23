@@ -1,4 +1,3 @@
-"""Reading container logs through the Docker API. No Docker needed."""
 import json
 import sys
 import unittest
@@ -9,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 for folder in ("monitoring", "spark/jobs"):
     sys.path.insert(0, str(ROOT / folder))
 
-import container_logs as logs  # noqa: E402
+import container_logs as logs
 
 
 def chunk(text, stream=1):

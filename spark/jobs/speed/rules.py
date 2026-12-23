@@ -17,7 +17,7 @@ PM25_MIN, PM25_MAX = 0.0, 1000.0
 
 SEVERITY_RANK = {"MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
 
-# US EPA PM2.5 breakpoints in force since 6 May 2024, identical to ingestion/normalizer.py
+# US EPA PM2.5 breakpoints, identical to ingestion/normalizer.py
 _PM25_BREAKPOINTS = [
     (0.0, 9.0, 0, 50),
     (9.1, 35.4, 51, 100),
@@ -31,7 +31,6 @@ _PM25_BREAKPOINTS = [
 def aqi_from_pm25(pm25: Optional[float]) -> Optional[int]:
     if pm25 is None or (isinstance(pm25, float) and math.isnan(pm25)) or pm25 < PM25_MIN or pm25 > PM25_MAX:
         return None
-    # EPA truncates to one decimal, it does not round. The epsilon absorbs binary noise.
     c = math.floor(float(pm25) * 10 + 1e-6) / 10
     if c > 325.4:
         return 500

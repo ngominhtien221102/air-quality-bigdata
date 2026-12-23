@@ -8,7 +8,6 @@ Examples:
     # Full ASEAN multi-year batch (2022-2024)
     python ingestion/download_openaq_asean.py --years 2022,2023,2024 --months 1,2,3,4,5,6,7,8,9,10,11,12
 
-    # Check that every catalogued ID really is that place (exit 1 if not)
     python ingestion/download_openaq_asean.py --verify
 """
 
@@ -66,7 +65,6 @@ def download_one(item: tuple, out_root: Path) -> tuple:
 
 
 def verify(locations: dict, year: int, workers: int) -> int:
-    """Compare the catalogue with one archive file per location. Returns the number of problems."""
     def check(item: tuple) -> tuple:
         loc_id, meta = item
         prefix = f"records/csv.gz/locationid={loc_id}/year={year}/"
@@ -101,7 +99,7 @@ def main() -> None:
     parser.add_argument("--verify", action="store_true", help="Check the catalogue against the archive, download nothing")
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")  # station names on a Windows console
+        sys.stdout.reconfigure(errors="replace")
 
     countries = {c.strip().upper() for c in args.countries.split(",") if c.strip()}
     years = [int(y.strip()) for y in args.years.split(",") if y.strip()]

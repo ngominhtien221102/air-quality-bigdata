@@ -1,4 +1,3 @@
-"""The speed layer survives outages: queries restart, Elasticsearch writes wait. No Spark needed."""
 import http.client
 import sys
 import urllib.error
@@ -8,9 +7,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "spark" / "jobs"))
 
-from es_sink import EsUnavailable  # noqa: E402
-from speed import sinks  # noqa: E402
-from speed.supervisor import MAX_FAILURES, Supervisor, brief  # noqa: E402
+from es_sink import EsUnavailable
+from speed import sinks
+from speed.supervisor import MAX_FAILURES, Supervisor, brief
 
 
 class Query:

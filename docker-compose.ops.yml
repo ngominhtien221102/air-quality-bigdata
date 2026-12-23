@@ -1,29 +1,20 @@
-# =============================================================================
-# Monitoring (OpenTelemetry) and backup additions. Use together with the main file:
-#   docker compose -f docker-compose.yml -f docker-compose.ops.yml --profile all up -d
-# See docs/OPERATIONS.md.
-# =============================================================================
-
 x-logging: &capped-logs
-  # A cap on log size.
   driver: json-file
   options: {max-size: "10m", max-file: "3"}
 
 services:
-  # Receives and scrapes telemetry, writes it to Elasticsearch data streams.
   otel-collector:
     image: otel/opentelemetry-collector-contrib:${OTEL_COLLECTOR_VERSION:-0.167.0}
     container_name: aq-otel-collector
     logging: *capped-logs
     profiles: ["serving", "all"]
     restart: unless-stopped
-    # root: needed to read the Docker socket.
     user: "0"
     command:
       - --config=/etc/otelcol/collector.yaml
       - --config=/etc/otelcol/postgres-${OTEL_POSTGRES:-off}.yaml
     ports:
-      - "127.0.0.1:4318:4318"   # OTLP/HTTP for Python scripts on the host
+      - "127.0.0.1:4318:4318"
     environment:
       GOMEMLIMIT: 200MiB
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
@@ -42,7 +33,6 @@ services:
     networks:
       - bigdata-net
 
-  # One-shot: metric retention, alert index, Kibana dashboard.
   ops-init:
     image: python:3.12-alpine
     container_name: aq-ops-init
@@ -60,7 +50,6 @@ services:
     networks:
       - bigdata-net
 
-  # HDFS, disk and data-freshness probes, errors from container logs, and warnings by Telegram or email.
   ops-monitor:
     image: python:3.12-alpine
     container_name: aq-ops-monitor
@@ -93,7 +82,7 @@ services:
       - ./monitoring/container_logs.py:/app/container_logs.py:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./spark/jobs/otel_lite.py:/app/otel_lite.py:ro
-      - ./docs:/hostdisk:ro     # any project folder: used only to read free space on that drive
+      - ./docs:/hostdisk:ro
       - ops_state:/state
     command: ["python3", "/app/monitor.py"]
     mem_limit: 96m
@@ -103,7 +92,6 @@ services:
     networks:
       - bigdata-net
 
-  # The speed layer and batch jobs report their own progress.
   speed-layer:
     logging: *capped-logs
     environment:
@@ -113,7 +101,6 @@ services:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_ENDPOINT_IN_DOCKER-http://otel-collector:4318}
 
-  # Folder where Elasticsearch may write snapshots; uid 1000 is the elasticsearch user.
   es-snapshot-init:
     image: alpine:3.20
     container_name: aq-es-snapshot-init

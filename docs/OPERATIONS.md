@@ -13,6 +13,23 @@ python backup/backup.py drill
 powershell -ExecutionPolicy Bypass -File backup\register-schedule.ps1 -At 20:00
 ```
 
+### Settings
+
+`.env.ops.example` holds the defaults. These need an explanation:
+
+| Setting | Meaning |
+|---|---|
+| `COMPOSE_FILE` | Loads both compose files. Windows separates the names with `;`, Linux and macOS with `:` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where Python scripts on this computer send their metrics |
+| `OTEL_POSTGRES` | `on` also watches PostgreSQL, using the `PG_*` values |
+| `MONITOR_SERVICES` | Containers that must always answer. Shorten it if you start only some profiles |
+| `TELEGRAM_*` | Create a bot with @BotFather, send it a message, then read your chat ID from `getUpdates` |
+| `SMTP_*` | Email with STARTTLS. Gmail needs an app password |
+| `BACKUP_REPOSITORY` | An existing folder (`E:/aq-backup`), S3 (`s3:https://<endpoint>/<bucket>` plus the `AWS_` keys) or rclone (`rclone:<remote>:<folder>` plus `backup/rclone/rclone.conf`) |
+| `RESTIC_PASSWORD` | Encrypts the backups. Keep a copy elsewhere: without it they cannot be read |
+
+To remove the daily backup from Windows: `Unregister-ScheduledTask -TaskName "AirQuality backup"`.
+
 ## Monitoring
 
 ```

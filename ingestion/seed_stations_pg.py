@@ -66,7 +66,6 @@ def main() -> None:
         with conn:
             with conn.cursor() as cur:
                 cur.executemany(sql, rows)
-                # Keep the rows (old alerts may refer to them) but stop showing them as active stations.
                 cur.execute("UPDATE stations SET is_active = FALSE, updated_at = NOW() "
                             "WHERE station_id = ANY(%s) AND is_active", (RETIRED_STATION_IDS,))
                 retired = cur.rowcount

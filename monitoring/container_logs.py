@@ -1,7 +1,3 @@
-"""Send warnings and errors from container logs to the collector, read through the Docker API.
-
-Log files on disk differ per Docker engine (location and format), the API does not. Runs as a thread of monitor.py.
-"""
 import http.client
 import json
 import os
@@ -13,9 +9,8 @@ from otel_lite import Telemetry
 
 SOCKET = "/var/run/docker.sock"
 LEVEL = re.compile(r"\b(WARN|ERROR|FATAL)|Exception|Traceback")
-# The monitor repeats what it reports elsewhere, and the collector's own complaints would feed themselves.
 IGNORED = {"aq-otel-collector", "aq-ops-monitor"}
-MAX_LINES = 50     # per container and round, so that a crash loop cannot flood Elasticsearch
+MAX_LINES = 50
 MAX_BYTES = 2_000_000
 
 
@@ -43,7 +38,6 @@ def docker_get(path):
 
 
 def lines(raw):
-    """Split a log answer into text lines. Without a terminal, each chunk has an 8-byte header with its length."""
     chunks, position = [], 0
     while position + 8 <= len(raw) and raw[position] in (0, 1, 2) and raw[position + 1:position + 4] == b"\0\0\0":
         size = int.from_bytes(raw[position + 4:position + 8], "big")
@@ -54,7 +48,6 @@ def lines(raw):
 
 
 def problems(raw):
-    """[(severity, text)] of the lines worth keeping, newest last."""
     found = []
     for line in lines(raw):
         match = LEVEL.search(line)
@@ -71,7 +64,7 @@ def collect(telemetry, since, until):
             continue
         try:
             raw = docker_get(f"/containers/{item['Id']}/logs?stdout=1&stderr=1&since={since}&until={until}")
-        except Exception as exc:  # the container was removed in the meantime
+        except Exception as exc:
             print(f"cannot read the log of {name}: {exc}", flush=True)
             continue
         for severity, text in problems(raw):

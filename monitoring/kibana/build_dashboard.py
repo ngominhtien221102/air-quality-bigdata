@@ -1,12 +1,6 @@
-"""Generate dashboard.ndjson, the "Air Quality - Operations" dashboard for Kibana 8.17.
-
-Edit the panels here, run `python monitoring/kibana/build_dashboard.py`, then
-`docker compose up -d --force-recreate ops-init` to import the result.
-"""
 import json
 from pathlib import Path
 
-# Saved object formats of Kibana 8.17. Without them the import runs every migration since Kibana 6 and fails.
 VERSIONS = {"dashboard": "10.2.0", "search": "10.5.0", "index-pattern": "8.0.0"}
 METRICS, WARNINGS, LOGS = "ops-metrics", "ops-warnings", "ops-logs"
 
@@ -82,7 +76,7 @@ def data_view(identifier, pattern, name):
 
 
 m = "metrics."
-PANELS = [  # (width of 48, height, panel)
+PANELS = [
     (12, 7, big_number("Stream lag", number("messages behind Kafka", "last_value", m + "aq.stream.offsets_behind"),
                        "Speed layer, newest report")),
     (12, 7, big_number("HDFS free space", number("free", "last_value", m + "aq.hdfs.free_percent", decimals=1,
@@ -117,7 +111,6 @@ PANELS = [  # (width of 48, height, panel)
 ]
 
 
-# These happen about once a day, so they keep their own time range.
 DAILY = {"Last good backup", "Batch jobs, last 14 days (1 = succeeded)"}
 
 

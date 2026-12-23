@@ -1,4 +1,3 @@
-"""The production plan is counted from local files, without Spark or Docker."""
 import gzip
 import json
 from pathlib import Path
@@ -32,17 +31,17 @@ class PlanTests(unittest.TestCase):
         base = dict(station_id="VN-HN-001", country="VN", source="open_meteo")
         write(self.data / "openmeteo/aq/VN_a.jsonl",
               [dict(base, event_time=t, pm25=20) for t in hours[:-1]] + [dict(base, event_time=hours[-1], no2=1)])
-        write(self.data / "openmeteo/aq/VN_b.jsonl", [dict(base, event_time=hours[0], pm25=20)])  # duplicate
+        write(self.data / "openmeteo/aq/VN_b.jsonl", [dict(base, event_time=hours[0], pm25=20)])
         write(self.data / "openmeteo/wx/VN_a.jsonl", [dict(base, event_time=t) for t in hours])
 
     def openaq(self, *rows, location=7441):
         write(self.data / f"openaq/raw/country=VN/locationid={location}/location-{location}-20240201.csv.gz", rows)
 
     def test_counts_and_months(self):
-        self.openaq(oaq("2024-02-01T06:00:00+07:00", 5),   # still January in UTC
+        self.openaq(oaq("2024-02-01T06:00:00+07:00", 5),
                     oaq("2024-02-01T07:00:00+07:00", 5), oaq("2024-02-01T07:00:00+07:00", 9, sensor=2),
                     oaq("2024-02-01T08:00:00+07:00", -999))
-        self.openaq(oaq("2024-02-01T07:00:00+07:00", 5, location=8118), location=8118)  # retired station
+        self.openaq(oaq("2024-02-01T07:00:00+07:00", 5, location=8118), location=8118)
         plan = production.make_plan(self.data)
         self.assertEqual(plan["partitions"], [["VN", "2024-02", []]])
         self.assertEqual(plan["weather"], {"VN 2024-02": ["VN-HN-001"]})

@@ -1,10 +1,3 @@
-"""Probe what the collector cannot see, check the rules below, and send warnings.
-
-Probes: HDFS (NameNode JMX), free space on the project drive, age of the newest reading per station.
-Rules read the latest metrics from Elasticsearch. A rule must fail twice in a row before a warning goes out;
-it is repeated every MONITOR_REPEAT_HOURS while it keeps failing, and a "cleared" message follows when it stops.
-Warnings always go to the log and the `ops-alerts` index, and to Telegram and/or email when configured.
-"""
 import base64
 import datetime as dt
 import json
@@ -28,7 +21,7 @@ NAMENODE = ENV.get("NAMENODE_URL", "http://namenode:9870")
 TELEGRAM = "https://api.telegram.org"
 STATE = Path(ENV.get("MONITOR_STATE", "/state/alerts.json"))
 FAILS_BEFORE_ALERT = 2
-FRESH = 200       # seconds: a 60 s scrape seen within this window counts as current
+FRESH = 200
 DAY = 86400
 
 
@@ -50,7 +43,6 @@ def seconds_since(stamp, now):
     return now - dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
 
-# ---------------------------------------------------------------- probes
 def probe_hdfs():
     beans = {}
     for name in ("FSNamesystem", "FSNamesystemState"):
@@ -69,7 +61,6 @@ def probe_drive():
 
 
 def probe_stations(now):
-    """Age of the newest real (not simulated) reading, for stations seen in the last 7 days."""
     try:
         result = get_json(f"{ES}/aqi_rt_5m/_search", {
             "size": 0,
@@ -78,7 +69,7 @@ def probe_stations(now):
             "aggs": {"station": {"terms": {"field": "station_id", "size": 500},
                                  "aggs": {"newest": {"max": {"field": "last_event_time"}}}}}}, auth=True)
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:  # speed layer has never run
+        if exc.code == 404:
             return []
         raise
     return [("aq.station.data_age_hours", (now - b["newest"]["value"] / 1000) / 3600, {"station": b["key"]})
@@ -95,9 +86,7 @@ def run_probes(telemetry, now):
     telemetry.metrics(points)
 
 
-# ---------------------------------------------------------------- rules
 def latest(metric, group=None, within=FRESH, value=None, where=None):
-    """Newest value of a metric per group: {group value: (value, age in seconds)}."""
     filters = [{"exists": {"field": f"metrics.{metric}"}}, {"range": {"@timestamp": {"gte": f"now-{int(within)}s"}}}]
     if value is not None:
         filters.append({"term": {f"metrics.{metric}": value}})
@@ -117,7 +106,6 @@ def latest(metric, group=None, within=FRESH, value=None, where=None):
 
 
 def evaluate():
-    """Return {rule: message} for everything that is wrong right now."""
     try:
         up_urls = latest("httpcheck.status", "http.url", value=1, where={"http.status_class": "2xx"})
         any_check = latest("httpcheck.status")
@@ -185,12 +173,11 @@ def evaluate():
     return problems
 
 
-# ---------------------------------------------------------------- warnings
 def send_telegram(text):
     body = {"chat_id": ENV["TELEGRAM_CHAT_ID"], "text": text}
     try:
         get_json(f"{TELEGRAM}/bot{ENV['TELEGRAM_BOT_TOKEN']}/sendMessage", body)
-    except urllib.error.HTTPError as exc:  # never print the URL: it holds the token
+    except urllib.error.HTTPError as exc:
         raise RuntimeError(f"Telegram answered HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:200]}") from None
 
 
@@ -217,7 +204,6 @@ def channels():
 
 
 def deliver(rule, state, message):
-    """Send one message. False only if channels are configured and every one of them failed."""
     print(f"{state.upper()} {rule}: {message}", flush=True)
     sent = []
     for name, send in channels().items():
@@ -236,9 +222,7 @@ def deliver(rule, state, message):
 
 
 def update(active, problems, now, send=deliver):
-    """Compare with the previous round, send what is new, repeated or cleared, and return the new state."""
     repeat = setting("MONITOR_REPEAT_HOURS", 12) * 3600
-    # If metrics cannot be read, keep other warnings as they are instead of "clearing" them.
     blind = "elasticsearch" in problems or "collector" in problems
     result = {}
     for rule, message in problems.items():
@@ -268,7 +252,7 @@ def main():
     while True:
         now = time.time()
         run_probes(telemetry, now)
-        if now - started >= setting("MONITOR_GRACE_SEC", 300):  # give a fresh stack time to come up
+        if now - started >= setting("MONITOR_GRACE_SEC", 300):
             try:
                 active = update(active, evaluate(), now)
                 temporary = STATE.with_suffix(".tmp")

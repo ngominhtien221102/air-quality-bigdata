@@ -5,8 +5,7 @@ from datetime import datetime, timezone
 from typing import Optional, Tuple
 
 
-# US EPA PM2.5 24h breakpoints in force since 6 May 2024: (C_low, C_high, I_low, I_high, level).
-# spark/jobs/speed/rules.py keeps its own copy (it runs without this package); tests/speed/test_rules.py compares them.
+# US EPA PM2.5 24h breakpoints: (C_low, C_high, I_low, I_high, level)
 _PM25_BREAKPOINTS = [
     (0.0, 9.0, 0, 50, "GOOD"),
     (9.1, 35.4, 51, 100, "MODERATE"),
@@ -28,7 +27,6 @@ def pm25_to_us_epa_aqi(pm25: Optional[float]) -> Tuple[Optional[int], Optional[s
     """Convert PM2.5 concentration (ug/m3) to US EPA AQI and category level."""
     if pm25 is None or pm25 < 0 or pm25 > 1000:
         return None, None
-    # EPA truncates to one decimal, it does not round. The epsilon absorbs binary noise (35.5 * 10 = 354.99...).
     c = math.floor(float(pm25) * 10 + 1e-6) / 10
     if c > 325.4:
         return 500, "HAZARDOUS"

@@ -1,8 +1,3 @@
-"""Runs inside the project's Docker network for backup.py: copies HDFS, Elasticsearch and Kibana data.
-
-Standard library only (plain python:3.12-alpine image). /staging is the backup working copy,
-/restored an unpacked backup, /es-snapshots the folder that Elasticsearch may write snapshots to.
-"""
 import argparse
 import base64
 import hashlib
@@ -34,7 +29,6 @@ def fail(message):
     sys.exit("ERROR: " + message)
 
 
-# ---------------------------------------------------------------- HDFS over WebHDFS
 def hdfs_url(path, op, **params):
     return f"{HDFS}{urllib.parse.quote(path)}?" + urllib.parse.urlencode({"op": op, "user.name": "root", **params})
 
@@ -61,7 +55,6 @@ def hdfs_rename(old, new):
 
 
 def walk(path):
-    """Yield (path, size, modification time) of every file under path."""
     for item in hdfs("GET", path, "LISTSTATUS")["FileStatuses"]["FileStatus"]:
         child = f"{path.rstrip('/')}/{item['pathSuffix']}"
         if item["type"] == "DIRECTORY":
@@ -87,10 +80,6 @@ def file_digest(path):
 
 
 def pull_hdfs(args):
-    """Refresh /staging/hdfs. An HDFS snapshot keeps the source still while jobs go on writing.
-
-    Files already in the working copy are checked again, so a damaged one is fetched anew.
-    """
     index_file = STAGING / "hdfs-files.json"
     old = json.loads(index_file.read_text()) if index_file.exists() else {}
     excluded = [p.rstrip("/") for p in args.exclude.split(",") if p.strip()]
@@ -192,7 +181,6 @@ def push_hdfs(args):
             hdfs("DELETE", prefix, "DELETE", recursive="true")
 
 
-# ---------------------------------------------------------------- Elasticsearch and Kibana
 def call(method, url, body=None, content_type="application/json", raw=False):
     data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
     auth = base64.b64encode(("elastic:" + os.environ["ELASTIC_PASSWORD"]).encode()).decode()
@@ -221,7 +209,6 @@ def dump_elastic(args):
     if result["state"] != "SUCCESS":
         fail(f"Elasticsearch snapshot ended as {result['state']}: {result.get('failures')}")
     after = counts(args.indices)
-    # restic keeps the history, so Elasticsearch itself only needs the newest snapshot.
     for old in call("GET", f"{ES}/_snapshot/{REPOSITORY}/aq-*")["snapshots"]:
         if old["snapshot"] != name:
             call("DELETE", f"{ES}/_snapshot/{REPOSITORY}/{old['snapshot']}")
@@ -239,7 +226,6 @@ def kibana_objects(content):
 
 
 def restore_elastic(prefix, indices="*"):
-    """Restore from the unpacked backup through a temporary repository, so the live one is never touched."""
     saved = json.loads((RESTORED / "elastic.json").read_text())
     if not saved["indices"]:
         print("Elasticsearch: no indices in this backup")
@@ -249,7 +235,6 @@ def restore_elastic(prefix, indices="*"):
     shutil.copytree(RESTORED.parent / "es-snapshots" / "repo", folder)
     for path in [folder, *folder.rglob("*")]:
         os.chown(path, ES_USER, 0)
-    # Dashboards read the hourly averages through an alias. It comes back only if that cannot mix two versions.
     aliases = not prefix and not call("GET", f"{ES}/_cat/aliases/aqi_batch_hourly?format=json")
     try:
         call("PUT", f"{ES}/_snapshot/{name}", {"type": "fs", "settings": {"location": name, "readonly": True}})

@@ -1,9 +1,3 @@
-"""Send metrics and logs to the OpenTelemetry Collector with OTLP/HTTP JSON, standard library only.
-
-The Spark image has Python 3.8 and no OpenTelemetry SDK, so this speaks the OTLP protocol directly.
-Sending is best effort: a missing or slow collector never stops the caller.
-Nothing is sent unless OTEL_EXPORTER_OTLP_ENDPOINT is set (for example http://127.0.0.1:4318).
-"""
 import json
 import os
 import sys
@@ -37,7 +31,6 @@ class Telemetry:
         self._warned = False
 
     def metrics(self, points):
-        """points: iterable of (name, value, attributes). Values that are None are skipped."""
         now = str(time.time_ns())
         grouped = {}
         for name, value, attributes in points:
@@ -73,7 +66,7 @@ class Telemetry:
             self._warned = False
             return True
         except Exception as exc:
-            if not self._warned:  # one line per outage, not one per send
+            if not self._warned:
                 print(f"[otel] cannot send {signal} to {self.endpoint}: {exc}", file=sys.stderr, flush=True)
                 self._warned = True
             return False

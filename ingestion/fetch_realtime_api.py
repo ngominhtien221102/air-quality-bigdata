@@ -40,7 +40,7 @@ from ingestion.normalizer import (  # noqa: E402
     pm25_to_us_epa_aqi,
 )
 from ingestion.stations_catalog import ASEAN_BENCHMARK_CITIES, VIETNAM_CITIES  # noqa: E402
-from spark.jobs.otel_lite import Telemetry  # noqa: E402
+from spark.jobs.otel_lite import Telemetry
 
 AQ_CURRENT_BASE = "https://air-quality-api.open-meteo.com/v1/air-quality"
 WX_CURRENT_BASE = "https://api.open-meteo.com/v1/forecast"

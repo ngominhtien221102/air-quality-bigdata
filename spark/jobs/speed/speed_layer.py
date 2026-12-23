@@ -10,9 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pyspark.sql import DataFrame, SparkSession, functions as F, types as T  # noqa: E402
 
-from otel_lite import Telemetry  # noqa: E402
+from otel_lite import Telemetry
 from speed import rules, telemetry  # noqa: E402
-from speed.supervisor import Supervisor  # noqa: E402
+from speed.supervisor import Supervisor
 from speed.sinks import EsClient, PgAlertSink, publish_kafka  # noqa: E402
 
 AQ_SCHEMA = T.StructType([
@@ -526,7 +526,6 @@ def main(argv=None):
 
     # Real and simulated data get separate queries: one watermark is shared by a whole query, so
     # simulator events ("now") would otherwise push it past the hourly API data and drop it as late.
-    # Each function below starts one query from its checkpoint, so the supervisor can call it again after a failure.
     def aq_query(name, is_sim, watermark):
         good = (classify(parse(source()), args.countries)
                 .where((F.col("reason") == "ok") & (F.col("is_simulated") == F.lit(is_sim))))

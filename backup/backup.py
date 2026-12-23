@@ -1,13 +1,3 @@
-"""Encrypted backup and restore of the project's data. Uses Docker only; settings come from .env.
-
-    python backup/backup.py run          back up everything, then apply the retention policy
-    python backup/backup.py list         list the backups
-    python backup/backup.py drill        restore the latest backup into throwaway places and compare it
-    python backup/backup.py restore ...  restore one part for real (see --help)
-
-What is saved: HDFS folders, PostgreSQL, the project's Elasticsearch indices, Kibana dashboards.
-Not saved: .env, Kafka topics, streaming checkpoints and monitoring data. See docs/OPERATIONS.md.
-"""
 import argparse
 import datetime as dt
 import json
@@ -22,12 +12,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "spark" / "jobs"))
-from ingestion.fetch_realtime_api import load_env_file  # noqa: E402
-from otel_lite import Telemetry  # noqa: E402
+from ingestion.fetch_realtime_api import load_env_file
+from otel_lite import Telemetry
 
 NETWORK = "airquality-bigdata-net"
-STAGING = "aq_backup_staging"      # Docker volume: working copy, refreshed by every run
-SNAPSHOTS = "aq_es_snapshots"      # Docker volume: Elasticsearch writes its snapshots here
+STAGING = "aq_backup_staging"
+SNAPSHOTS = "aq_es_snapshots"
 PYTHON_IMAGE = "python:3.12-alpine"
 LOGS = ROOT / "backup" / "logs"
 TAG = "airquality"
@@ -42,7 +32,6 @@ def setting(name, default=""):
 
 
 def docker(*args, check=True, capture=False, env=None):
-    """Run docker. Secrets go through the environment (-e NAME), never on the command line."""
     result = subprocess.run(["docker", *args], text=True, encoding="utf-8", errors="replace",
                             stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE if capture else None,
                             env={**os.environ, **(env or {})})
@@ -53,7 +42,6 @@ def docker(*args, check=True, capture=False, env=None):
 
 
 def worker(*args, volumes=(), capture=False):
-    """Run backup/worker.py inside the project's Docker network."""
     mounts = [part for volume in volumes for part in ("-v", volume)]
     return docker("run", "--rm", "--network", NETWORK, "-e", "ELASTIC_PASSWORD", "-e", "BACKUP_ALLOW_SHRINK",
                   "-v", f"{ROOT / 'backup' / 'worker.py'}:/worker.py:ro", "-v", f"{STAGING}:/staging", *mounts,
@@ -61,9 +49,7 @@ def worker(*args, volumes=(), capture=False):
                   env={"ELASTIC_PASSWORD": setting("ELASTIC_PASSWORD", "changeme")})
 
 
-# ---------------------------------------------------------------- restic
 def repository():
-    """Return (repository as restic sees it, docker arguments that make it reachable)."""
     repo = setting("BACKUP_REPOSITORY")
     if not repo:
         raise BackupError("BACKUP_REPOSITORY is not set in .env. Example: E:/aq-backup or s3:https://.../bucket")
@@ -78,7 +64,6 @@ def repository():
     if not Path(folder.anchor).exists():
         raise BackupError(f"Drive {folder.anchor} is not connected")
     if not folder.exists():
-        # Creating it silently would write to the wrong disk when an external drive is unplugged.
         raise BackupError(f"Folder {folder} does not exist. Create it once, or connect the backup drive.")
     return "/repository", ["-v", f"{folder}:/repository"]
 
@@ -97,9 +82,7 @@ def restic(*args, volumes=(), capture=False, check=True):
                   env={"RESTIC_REPOSITORY": repo})
 
 
-# ---------------------------------------------------------------- PostgreSQL
 def pg_environment():
-    """Connection settings for libpq, from PG_HOST and friends. None when PostgreSQL is not configured."""
     if not setting("PG_HOST") or not setting("PG_USER"):
         return None
     return {"PGHOST": setting("PG_HOST"), "PGPORT": setting("PG_PORT", "11818"), "PGUSER": setting("PG_USER"),
@@ -129,7 +112,7 @@ def backup_postgres():
         print("PostgreSQL: skipped, PG_HOST and PG_USER are not set")
         return None
     version = pg_docker("postgres:16-alpine", "psql -XAtc 'show server_version_num'", env, capture=True).stdout.strip()
-    image = f"postgres:{int(version) // 10000}-alpine"  # pg_dump must not be older than the server
+    image = f"postgres:{int(version) // 10000}-alpine"
     before = pg_counts(image, env)
     pg_docker(image, "mkdir -p /staging/postgres && rm -f /staging/postgres/* && "
                      "pg_dump -Fc --no-owner --no-privileges -n public -f /staging/postgres/database.dump", env)
@@ -139,12 +122,11 @@ def backup_postgres():
     return {"image": image, "tables": tables}
 
 
-# ---------------------------------------------------------------- commands
 def command_run(_args):
     started = time.monotonic()
     telemetry = Telemetry("backup", setting("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318"))
     try:
-        repository()  # fail before doing any work if the destination is missing
+        repository()
         manifest = {"created_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
         paths = setting("BACKUP_HDFS_PATHS", "/data,/models")
         exclude = setting("BACKUP_HDFS_EXCLUDE", "/data/batch-tests")
@@ -180,7 +162,6 @@ def command_list(_args):
 
 
 class Restored:
-    """A backup unpacked into its own temporary Docker volume, removed on exit."""
 
     def __init__(self, snapshot):
         self.snapshot = snapshot
@@ -211,7 +192,6 @@ def restore_elastic(restored, prefix, indices="*"):
 def pg_restore(volume, image, env, network, options=""):
     names = [part for key in env for part in ("-e", key)]
     docker("run", "--rm", "--network", network, *names, "-v", f"{volume}:/restored:ro", image, "sh", "-euc",
-           # Every database already has the public schema, so leave it out of the restore.
            "dump=/restored/staging/postgres/database.dump; "
            "pg_restore -l $dump | grep -vE ' (SCHEMA - public|COMMENT - SCHEMA public) ' > /tmp/list; "
            f"pg_restore --exit-on-error --no-owner --no-privileges {options} -L /tmp/list -d \"$PGDATABASE\" $dump",
@@ -273,7 +253,8 @@ def command_restore(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description="Encrypted backup and restore of the project's data. Settings come from .env, see docs/OPERATIONS.md.")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("run").set_defaults(handler=command_run)
     sub.add_parser("list").set_defaults(handler=command_list)

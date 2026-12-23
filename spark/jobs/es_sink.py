@@ -19,7 +19,7 @@ _RETRYABLE_HTTP = {429, 500, 502, 503, 504}
 
 
 class EsUnavailable(RuntimeError):
-    """Elasticsearch is down, starting or overloaded: the same request can succeed later."""
+    pass
 
 
 def _send_bulk_batch(

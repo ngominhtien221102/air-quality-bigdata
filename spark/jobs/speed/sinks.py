@@ -14,11 +14,10 @@ from typing import Callable, Dict, Iterable, List, Optional
 
 from es_sink import _RETRYABLE_HTTP, EsUnavailable, _send_bulk_batch
 
-LOGIN_GRACE_SEC = 120  # Elasticsearch can refuse valid logins for a moment while it starts
+LOGIN_GRACE_SEC = 120
 
 
 def temporary(exc: Exception, waited: float) -> bool:
-    """True if Elasticsearch is only unreachable or starting, so waiting helps. Bad data or a bad mapping is not."""
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code in _RETRYABLE_HTTP or (exc.code == 401 and waited < LOGIN_GRACE_SEC)
     if isinstance(exc, RuntimeError) and "HTTP 401" in str(exc):
@@ -27,8 +26,6 @@ def temporary(exc: Exception, waited: float) -> bool:
 
 
 class EsClient:
-    """Waits while Elasticsearch is down. The micro-batch stays open meanwhile and new messages stay in Kafka,
-    so nothing is lost and the streaming query does not die. `on_wait(seconds, error)` is called on each retry."""
 
     def __init__(self, url: str, password: str, user: str = "elastic",
                  on_wait: Optional[Callable[[float, Exception], None]] = None, max_pause: float = 30.0):

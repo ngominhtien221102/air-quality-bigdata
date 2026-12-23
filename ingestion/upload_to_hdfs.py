@@ -21,7 +21,6 @@ def run_cmd(cmd: list, check: bool = True) -> subprocess.CompletedProcess:
 
 
 def upload_openaq(container: str, local: Path) -> None:
-    """Upload only new or changed files: there is one small file per station and day, so a full copy takes minutes."""
     target = "/data/raw/openaq"
     run_cmd(["docker", "exec", container, "hdfs", "dfs", "-mkdir", "-p", target])
     listing = run_cmd(["docker", "exec", container, "hdfs", "dfs", "-ls", "-R", target]).stdout
@@ -55,7 +54,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Upload local data/ files into HDFS /data/raw/")
     parser.add_argument("--container", default="aq-namenode", help="HDFS NameNode container name")
     parser.add_argument("--skip-openaq", action="store_true", help="Do not upload data/openaq/raw")
-    parser.add_argument("--include-openaq", action="store_true", help=argparse.SUPPRESS)  # old option, now the default
+    parser.add_argument("--include-openaq", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     # 1. Verify namenode container is running

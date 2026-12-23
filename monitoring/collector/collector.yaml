@@ -1,6 +1,4 @@
-# OpenTelemetry Collector (contrib 0.167.0): scrape the stack, accept OTLP, store in Elasticsearch.
 receivers:
-  # Python code: speed layer, live fetcher, batch launcher, monitor (with container logs), backup.
   otlp:
     protocols:
       http:
@@ -15,7 +13,6 @@ receivers:
     endpoint: http://elasticsearch:9200
     username: elastic
     password: ${env:ELASTIC_PASSWORD}
-    # Cluster and node health only; per-index metrics would multiply the document count.
     indices: []
     collection_interval: 60s
 
@@ -26,8 +23,6 @@ receivers:
       container.memory.percent: {enabled: true}
       container.cpu.utilization: {enabled: true}
 
-  # Driver UI of the speed layer. Batch jobs report their own result, so they are not scraped: their driver UI
-  # only exists for a minute or so, and every other scrape would log an error.
   apache_spark/speed:
     endpoint: http://speed-layer:4040
     collection_interval: 60s
@@ -46,7 +41,6 @@ processors:
     check_interval: 5s
     limit_mib: 220
     spike_limit_mib: 50
-  # Elasticsearch reports hundreds of internal series per scrape; keep health, disk and heap.
   filter/elasticsearch:
     error_mode: ignore
     metrics:
@@ -62,7 +56,6 @@ exporters:
     password: ${env:ELASTIC_PASSWORD}
     mapping:
       allowed_modes: [otel]
-    # Hold data in memory for a few minutes while Elasticsearch restarts.
     retry: {max_retries: 10, initial_interval: 1s, max_interval: 30s}
     sending_queue: {queue_size: 100}
 

@@ -1,9 +1,3 @@
-"""Run any job and report success and duration, so that a failed run raises a warning.
-
-    python monitoring/track.py --job baseline -- docker exec aq-spark-master /opt/spark/bin/spark-submit ...
-
-The exit code is the job's own. Needs the collector at OTEL_EXPORTER_OTLP_ENDPOINT (default http://127.0.0.1:4318).
-"""
 import argparse
 import os
 import subprocess
@@ -12,11 +6,12 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "spark" / "jobs"))
-from otel_lite import Telemetry  # noqa: E402
+from otel_lite import Telemetry
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description="Run any job and report its success and duration to the OpenTelemetry Collector.")
     parser.add_argument("--job", required=True, help="name shown in the dashboard and in warnings")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- followed by the command to run")
     args = parser.parse_args()

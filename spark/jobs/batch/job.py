@@ -120,7 +120,6 @@ def resolve(group):
     for sensors in values.values():
         conflicts += sum(len(samples) > 1 for samples in sensors.values())
         means.append(average([average(v) for v in sensors.values()]) if sensors else None)
-    # Always recomputed: files fetched before the AQI table change still carry the old index.
     aqi = pm25_to_us_epa_aqi(means[0])[0] if means[0] is not None else None
     return ((source, sid, t, build_event_id(sid, t.isoformat()),
             *(station[k] for k in ("city", "region", "lat", "lon")),
@@ -148,8 +147,6 @@ def rename(fs, path, a, b):
 
 def run(spark, country, period, source, sandbox, shrink=False, confirm_complete=False, routed=False, metrics=None,
         files=None, may_be_missing=()):
-    """files: optional {source: file name pattern}, to skip raw files that cannot hold this country.
-    may_be_missing: sources confirmed to have no data for this partition."""
     if not re.fullmatch("[A-Z]{2}", country) or not re.fullmatch(r"\d{4}-(0[1-9]|1[012])", period):
         raise ValueError("invalid partition")
     base = ROOT

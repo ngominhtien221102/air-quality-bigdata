@@ -8,7 +8,6 @@
 #   kafka   : Kafka KRaft (khong can ZooKeeper) + auto-init topics + Kafka UI
 #   spark   : Spark 3.5.3 Standalone (1 Master + 1 Worker)
 #   jupyter : JupyterLab PySpark 3.5.3 (cho EDA va MLlib)
-#   speed   : Speed Layer chay nen, tu khoi dong lai (docker compose up -d speed-layer)
 #   serving : Elasticsearch 8.17 + auto-init Basic Auth + Kibana 8.17 (khong Logstash)
 #   all     : Full Lambda stack (hdfs + kafka + spark + serving), gon nhe cho demo
 # =============================================================================
@@ -368,10 +367,6 @@ services:
     networks:
       - bigdata-net
 
-  # Speed Layer: raw.aq -> aqi_rt_5m + alerts. Tu khoi dong lai khi loi hoac khi Docker khoi dong lai.
-  #   Bat:  docker compose up -d speed-layer        Xem log:  docker compose logs -f speed-layer
-  #   Tat:  docker compose stop speed-layer
-  # Khong nam trong profile `all` vi giu 2 core cua Worker (Batch can Spark ranh).
   speed-layer:
     image: apache/spark:3.5.3-python3
     container_name: aq-speed-layer
@@ -526,8 +521,6 @@ services:
     networks:
       - bigdata-net
 
-  # Nhap dashboard "Chat luong khong khi" neu Kibana chua co (khong ghi de phan nhom da sua tren giao dien).
-  # Ghi de bang ban trong Git:  docker compose run --rm -e KIBANA_OVERWRITE=1 kibana-init
   kibana-init:
     image: python:3.12-alpine
     container_name: aq-kibana-init

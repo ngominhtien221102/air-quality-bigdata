@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Development run of the Speed Layer in this terminal. It stops with the Spark master container and is not restarted.
-# For normal use start the service instead, which restarts by itself:  docker compose up -d speed-layer
+# Start the Speed Layer job (raw.aq -> aqi_rt_5m + alerts) on the compose Spark cluster.
 #
 #   spark/jobs/speed/run.sh                 # ES + Kafka sinks, Batch baseline from HDFS /data/parquet/baseline/
 #   SPEED_PG=1 spark/jobs/speed/run.sh      # also upsert PostgreSQL `alerts` (PG_* from .env)
@@ -10,9 +9,8 @@
 # Needs: docker compose up -d namenode datanode kafka kafka-init spark-ivy-init spark-master spark-worker elasticsearch es-init
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-export MSYS_NO_PATHCONV=1   # Git Bash on Windows would rewrite the /opt/... paths
+export MSYS_NO_PATHCONV=1
 
-# Two copies would write to the same checkpoints and corrupt them.
 if [ -n "$(docker ps -q --filter name='^aq-speed-layer$')" ]; then
   echo "The speed-layer service is already running. Stop it first: docker compose stop speed-layer" >&2
   exit 1

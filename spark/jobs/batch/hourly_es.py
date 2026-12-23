@@ -1,8 +1,4 @@
-"""Elasticsearch client restricted to hourly indices that this run creates itself.
-
-Sandbox: a throwaway index. Production: a new version behind the alias `aqi_batch_hourly`, which moves in one step
-after the new version is complete, so dashboards never see a half-written index.
-"""
+"""Elasticsearch client restricted to run-owned hourly indices."""
 import base64
 import json
 import os
@@ -162,7 +158,6 @@ class Production(Sandbox):
 
     @staticmethod
     def current():
-        """Name of the version in use, or None before the first publication."""
         try:
             names = list(request("GET", "/_alias/" + ALIAS))
         except HTTPError as error:
@@ -180,7 +175,6 @@ class Production(Sandbox):
         return names[0]
 
     def activate(self, documents, allow_shrink=False):
-        """Check the document count, move the alias here, and keep only the previous version for a rollback."""
         self.verify_owner()
         count = request("GET", "/" + self.name + "/_count")["count"]
         if not documents or count != documents:
@@ -195,7 +189,7 @@ class Production(Sandbox):
             actions.insert(0, {"remove": {"index": old, "alias": ALIAS}})
         if not request("POST", "/_aliases", {"actions": actions}).get("acknowledged"):
             raise RuntimeError("alias change not confirmed")
-        self._owner = None  # in use now: cleanup() must not delete it
+        self._owner = None
         print("activated", self.name, count, "documents, previous", old, flush=True)
         for name in request("GET", "/" + ALIAS + "_v*/_settings"):
             if re.fullmatch(VERSION, name) and name not in (self.name, old):

@@ -29,8 +29,6 @@ VIETNAM_CITIES = [
 
 # Verified OpenAQ S3 archive location IDs across ASEAN (VN, TH, ID, SG, MY, PH)
 # Schema: location_id -> metadata dict
-# Moi location da doi chieu voi file that trong OpenAQ Archive (ten, toa do, co pm25, nam 2024).
-# Kiem tra lai: python ingestion/download_openaq_asean.py --verify
 OPENAQ_ASEAN_LOCATIONS = {
     # --- Vietnam (VN) ---
     7441:    {"station_id": "OAQ-7441", "station_name": "US Diplomatic Post Hanoi", "country": "VN", "city": "Hanoi", "region": "NORTH", "lat": 21.021939, "lon": 105.818806},
@@ -51,13 +49,11 @@ OPENAQ_ASEAN_LOCATIONS = {
     8320:    {"station_id": "OAQ-8320", "station_name": "US Diplomatic Post Jakarta South", "country": "ID", "city": "Jakarta", "region": "ASEAN", "lat": -6.236704, "lon": 106.793244},
     # --- Singapore (SG) ---
     367925:  {"station_id": "OAQ-367925", "station_name": "Singapore Central", "country": "SG", "city": "Singapore", "region": "ASEAN", "lat": 1.35735, "lon": 103.82},
-    # --- Laos / Philippines. Malaysia: chua tim duoc tram OpenAQ du du lieu, chi co Open-Meteo ---
+    # --- Laos / Philippines (ASEAN regional comparison) ---
     8893:    {"station_id": "OAQ-8893", "station_name": "US Diplomatic Post Vientiane", "country": "LA", "city": "Vientiane", "region": "ASEAN", "lat": 17.896122, "lon": 102.64},
     3015285: {"station_id": "OAQ-3015285", "station_name": "Manila (OpenAQ 3015285)", "country": "PH", "city": "Manila", "region": "ASEAN", "lat": 14.58853, "lon": 121.05822},
 }
 
-# ID tung nam trong danh muc nhung tro sai noi (8118 = New Delhi, 8172 = Kolkata, 2178 = New Mexico, 10829 = Na Uy,
-# 225695 = Oklahoma, 225581 = Nan, 225636 = Saraburi). seed_stations_pg.py danh dau is_active = FALSE.
 RETIRED_STATION_IDS = ["OAQ-8118", "OAQ-8172", "OAQ-2178", "OAQ-10829", "OAQ-225695", "OAQ-225581", "OAQ-225636"]
 
 # Major ASEAN benchmark cities for Open-Meteo regional comparison (Batch 2.1)

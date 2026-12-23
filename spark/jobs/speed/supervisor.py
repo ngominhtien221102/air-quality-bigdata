@@ -1,19 +1,12 @@
-"""Keeps the streaming queries running: a failed query is started again from its checkpoint.
-
-A short outage of Kafka or HDFS stops a Spark query for good. The checkpoint holds its Kafka position, so
-starting it again continues where it stopped. If a query keeps failing, the job exits and Docker starts a new one
-(service speed-layer in docker-compose.yml).
-"""
 import time
 
-FIRST_PAUSE, MAX_PAUSE = 5, 60   # seconds before a restart, doubled after each failure in a row
-HEALTHY_AFTER = 300              # seconds without a failure that make the count start again
-MAX_FAILURES = 8                 # failures in a row before giving up (about 5 minutes)
+FIRST_PAUSE, MAX_PAUSE = 5, 60
+HEALTHY_AFTER = 300
+MAX_FAILURES = 8
 RECENT = 600
 
 
 def brief(reason):
-    """The line that names the cause: Py4J puts "An error occurred while calling o12.start." above it."""
     lines = [line.strip(" :\t") for line in str(reason).splitlines() if line.strip(" :\t")]
     if len(lines) > 1 and lines[0].startswith("An error occurred while calling"):
         lines = lines[1:]
@@ -22,15 +15,14 @@ def brief(reason):
 
 class Supervisor:
     def __init__(self, starters, log, on_failure=lambda name, reason: None, clock=time.monotonic):
-        """starters: {query name: function that starts the query and returns it}."""
         self.starters = starters
         self.log = log
         self.on_failure = on_failure
         self.clock = clock
         self.queries = {}
-        self.failures = {name: [] for name in starters}   # times of recent failures
+        self.failures = {name: [] for name in starters}
         self.in_a_row = {name: 0 for name in starters}
-        self.due = {}                                     # name -> time of the next start
+        self.due = {}
         self.gave_up = None
 
     @property
@@ -49,7 +41,6 @@ class Supervisor:
         return {name: sum(now - t < RECENT for t in times) for name, times in self.failures.items()}
 
     def check(self):
-        """Call every few seconds. Restarts what is down; returns False when a query cannot be kept alive."""
         now = self.clock()
         for name, query in list(self.queries.items()):
             if not query.isActive:
@@ -61,7 +52,7 @@ class Supervisor:
                 try:
                     self.queries[name] = self.starters[name]()
                     self.log(f"query {name} restarted")
-                except Exception as exc:  # e.g. HDFS still down
+                except Exception as exc:
                     self._failed(name, exc, now)
         return self.gave_up is None
 

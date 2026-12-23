@@ -1,8 +1,3 @@
-"""Speed Layer health as OpenTelemetry metrics.
-
-Spark keeps its Kafka position in its own checkpoints, so consumer-group lag never shows it.
-Each query's own progress report is the reliable source.
-"""
 import datetime as dt
 import math
 
@@ -10,7 +5,6 @@ RUNNING, STOPPED, FAILED = 1, 0, -1
 
 
 def _number(value):
-    """Float, or None when missing or NaN (Spark reports NaN rates, which are not valid JSON)."""
     try:
         number = float(value)
     except (TypeError, ValueError):
@@ -22,11 +16,10 @@ def _age(stamp, now):
     if not stamp:
         return None
     then = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-    return None if then.year < 2000 else (now - then).total_seconds()  # 1970 = watermark not set yet
+    return None if then.year < 2000 else (now - then).total_seconds()
 
 
 def query_points(name, progress, now):
-    """Metric points for one query, from StreamingQuery.lastProgress (None before the first batch)."""
     attributes = {"query": name}
     points = [("aq.stream.running", RUNNING, attributes)]
     if not progress:
@@ -49,11 +42,10 @@ def query_points(name, progress, now):
 class StreamReporter:
     def __init__(self, telemetry, totals):
         self.telemetry = telemetry
-        self.totals = totals  # running count of records per reason, updated by speed_quality
+        self.totals = totals
         self.sent = {}
 
     def report(self, queries, failures=None):
-        """`failures`: failures per query name in the last 10 minutes, from the supervisor."""
         now = dt.datetime.now(dt.timezone.utc)
         points = [("aq.stream.recent_failures", count, {"query": name}) for name, count in (failures or {}).items()]
         for q in queries:
@@ -62,10 +54,9 @@ class StreamReporter:
         points += [("aq.stream.records", count - self.sent.get(reason, 0), {"reason": reason})
                    for reason, count in totals.items()]
         if self.telemetry.metrics(points):
-            self.sent = totals  # after a failed send the difference is carried to the next one
+            self.sent = totals
 
     def failed(self, name, reason):
-        """One query failed and will be restarted. The log line shows on the dashboard."""
         self.telemetry.log("ERROR", f"query {name} failed, restarting it: {reason}"[:2000], {"query": name})
 
     def ended(self, names, state, reason=None):

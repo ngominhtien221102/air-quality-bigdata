@@ -1,11 +1,3 @@
-"""Publish the whole batch layer from the shared raw data. Started by publish_production.py, which makes the plan.
-
-    AQ Parquet -> weather Parquet -> baseline (read by the speed layer) -> hourly averages (read by Kibana)
-
-Each step checks its result before replacing the previous version, and keeps that version as a backup.
-Running it again with the same data is safe. There is no transaction around all steps: after a failure, fix the
-cause and run it again.
-"""
 import argparse
 from datetime import date, timedelta
 import json
@@ -21,9 +13,7 @@ from publish_baseline import Publisher
 
 
 def raw_files(country, period):
-    """File name patterns that can hold this partition's rows (see ingestion/ for the names)."""
     locations = [str(i) for i, s in job.OPENAQ_ASEAN_LOCATIONS.items() if s["country"] == country]
-    # OpenAQ files hold one local day, so the first and last UTC hours are in the neighbouring months' files.
     first = date.fromisoformat(period + "-01")
     after = (first + timedelta(days=31)).replace(day=1)
     days = [f"{d:%Y%m%d}" for d in (first - timedelta(days=1), after)] + [f"{first:%Y%m}*"]

@@ -1,4 +1,3 @@
-"""Unit tests for monitoring and backup. Run: python -m unittest tests/ops/test_ops.py"""
 import datetime as dt
 import json
 import os
@@ -13,16 +12,15 @@ ROOT = Path(__file__).resolve().parents[2]
 for folder in ("spark/jobs", "monitoring", "backup"):
     sys.path.insert(0, str(ROOT / folder))
 
-import backup  # noqa: E402
-import monitor  # noqa: E402
-from otel_lite import Telemetry  # noqa: E402
-from speed import telemetry as speed  # noqa: E402
+import backup
+import monitor
+from otel_lite import Telemetry
+from speed import telemetry as speed
 
 NOW = dt.datetime(2026, 12, 23, 8, 0, tzinfo=dt.timezone.utc)
 
 
 class Server:
-    """Local HTTP server that records requests."""
 
     def __init__(self, status=200):
         self.requests = requests = []

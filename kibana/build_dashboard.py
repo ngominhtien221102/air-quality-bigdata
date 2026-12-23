@@ -1,25 +1,16 @@
-"""Tạo dashboard.ndjson: dashboard "Chất lượng không khí" cho Kibana 8.17.
-
-Sửa biểu đồ ở đây, chạy `python kibana/build_dashboard.py`, rồi nhập lại vào Kibana:
-`docker compose run --rm -e KIBANA_OVERWRITE=1 kibana-init`.
-Hợp đồng hiển thị: docs/SCHEMA_CONTRACT.md mục 6 (hai lớp Batch + Realtime, heatmap Giờ x Thứ, bản đồ trạm, cảnh báo).
-"""
 import json
 from pathlib import Path
 
 VERSION = "8.17.4"
-# Saved object formats of Kibana 8.17. Without them the import runs every migration since Kibana 6 and fails.
 FORMATS = {"dashboard": "10.2.0", "search": "10.5.0", "index-pattern": "8.0.0", "map": "8.4.0"}
 REALTIME, BATCH, ALERTS = "aq-realtime", "aq-batch", "aq-alerts"
 
-# US EPA colours. Vàng đậm hơn bản gốc để đọc được trên nền trắng.
 LEVELS = [("GOOD", "Tốt", "#00A65A", 0), ("MODERATE", "Trung bình", "#E6C200", 51), ("USG", "Kém", "#FF7E00", 101),
           ("UNHEALTHY", "Xấu", "#E60000", 151), ("VERY_UNHEALTHY", "Rất xấu", "#8F3F97", 201),
           ("HAZARDOUS", "Nguy hại", "#7E0023", 301)]
 HISTORY, NOW = "#6092C0", "#D6432F"
 
 
-# --- Data views -------------------------------------------------------------------------------------------------
 def local(field, pattern):
     return ("if (doc['%s'].size() > 0) { emit(doc['%s'].value.withZoneSameInstant(ZoneId.of('Asia/Ho_Chi_Minh'))"
             ".format(DateTimeFormatter.ofPattern('%s'))) }" % (field, field, pattern))
@@ -44,7 +35,6 @@ LEVEL_SCRIPT = "if (doc['aqi'].size() > 0) { long a = doc['aqi'].value; emit(%s'
 VIEWS = [
     data_view(REALTIME, "aqi_rt_5m", "AQ realtime (5 phút)", "window_start",
               local_hour=("keyword", local("window_start", "HH"))),
-    # No time field: these charts always show the whole history, whatever period is chosen for the live data.
     data_view(BATCH, "aqi_batch_hourly", "AQ lịch sử (theo giờ)",
               local_hour=("keyword", local("hour_ts", "HH")), local_weekday=("keyword", weekday("hour_ts")),
               aqi_level=("keyword", LEVEL_SCRIPT), is_simulated=("boolean", "emit(false)")),
@@ -52,7 +42,6 @@ VIEWS = [
 ]
 
 
-# --- Lens columns -----------------------------------------------------------------------------------------------
 def number(label, operation, field, decimals=0, where=None):
     column = {"label": label, "customLabel": True, "dataType": "number", "operationType": operation, "scale": "ratio",
               "sourceField": field, "isBucketed": False,
@@ -67,7 +56,6 @@ def rows(label):
 
 
 def top(label, field, size, order=None):
-    """Values of a field: alphabetical, or the largest by column `order`."""
     return {"label": label, "customLabel": True, "dataType": "string", "operationType": "terms", "scale": "ordinal",
             "sourceField": field, "isBucketed": True,
             "params": {"size": size, "orderBy": {"type": "column", "columnId": order} if order else
@@ -78,14 +66,11 @@ def top(label, field, size, order=None):
 def over_time(field, interval="auto"):
     return {"label": "Thời gian", "customLabel": True, "dataType": "date", "operationType": "date_histogram",
             "sourceField": field, "isBucketed": True, "scale": "interval",
-            # A fixed interval is used for history, which must not follow the time picker.
             "params": {"interval": interval, "includeEmptyRows": False, "dropPartials": False,
                        "ignoreTimeRange": interval != "auto"}}
 
 
-# --- Panels -----------------------------------------------------------------------------------------------------
 def lens(title, kind, layers, visualization):
-    """layers: {layer id: (data view, columns)}"""
     return {"title": title, "visualizationType": kind, "type": "lens",
             "references": [{"type": "index-pattern", "id": view, "name": f"indexpattern-datasource-layer-{layer}"}
                            for layer, (view, _) in layers.items()],
@@ -102,8 +87,6 @@ def big_number(title, view, column, subtitle):
 
 
 def xy(title, layers, y_title, legend=True):
-    """layers: [(data view, columns, series type, colour or None)] with columns x, y and optionally split."""
-    # Column ids must differ between layers, or Kibana shows the last label for all of them.
     layers = [(view, {f"{name}{i}": {**column, "params": {**column["params"], "orderBy": {
         "type": "column", "columnId": f"y{i}"}}} if column.get("params", {}).get("orderBy", {}).get("columnId") else column
         for name, column in columns.items()}, kind, colour) for i, (view, columns, kind, colour) in enumerate(layers)]
@@ -133,8 +116,7 @@ def heatmap(title, view, x, y, value):
 
 
 def station_layer(identifier, label, view, time_field, border, extra):
-    """Newest document of each station, coloured by AQI level."""
-    fixed = lambda value: {"type": "STATIC", "options": value}  # noqa: E731
+    fixed = lambda value: {"type": "STATIC", "options": value}
     return {"id": identifier, "label": label, "type": "GEOJSON_VECTOR", "visible": True, "minZoom": 0, "maxZoom": 24,
             "alpha": 0.9, "includeInFitToBounds": True, "joins": [],
             "sourceDescriptor": {
@@ -168,7 +150,6 @@ STATION_MAP = {
             {"id": "base", "label": "Nền", "type": "EMS_VECTOR_TILE", "visible": True, "minZoom": 0, "maxZoom": 24,
              "alpha": 1, "sourceDescriptor": {"type": "EMS_TMS", "isAutoSelect": True, "lightModeDefault": "road_map_desaturated"},
              "style": {"type": "EMS_VECTOR_TILE", "color": ""}, "includeInFitToBounds": True},
-            # Below the live layer: ASEAN stations have only this one.
             station_layer("history", "Lịch sử: giờ mới nhất", BATCH, "hour_ts", "#98A2B3", []),
             station_layer("realtime", "Realtime: cửa sổ mới nhất", REALTIME, "window_start", "#000000",
                           ["z_score", "is_simulated"]),
@@ -188,7 +169,7 @@ ALERT_TABLE = {
                         "indexRefName": "kibanaSavedObjectMeta.searchSourceJSON.index"})}}}
 
 PM25 = "PM2.5 (µg/m³)"
-PANELS = [  # (width of 48, height, panel)
+PANELS = [
     (12, 6, big_number("Trạm có dữ liệu", REALTIME, number("trạm", "unique_count", "station_id"), "Trong khoảng đã chọn")),
     (12, 6, big_number("PM2.5 trung bình", REALTIME, number("µg/m³", "average", "pm25", 1), "Trong khoảng đã chọn")),
     (12, 6, big_number("AQI cao nhất", REALTIME, number("AQI", "max", "aqi"), "Từ 151 là mức Xấu")),
@@ -218,10 +199,8 @@ def controls():
     fields = [("Quốc gia", "country"), ("Thành phố", "city"), ("Dữ liệu giả lập", "is_simulated")]
     panels = {f"c{i}": {"type": "optionsListControl", "order": i, "grow": True, "width": "medium", "explicitInput": {
         "id": f"c{i}", "fieldName": field, "title": title, "searchTechnique": "prefix",
-        # Only real data at first, so that simulated spikes do not show up in the headline numbers.
         "selectedOptions": ["false"] if field == "is_simulated" else [],
         "enhancements": {}}} for i, (title, field) in enumerate(fields)}
-    # is_simulated is missing from the history index, so its choices come from the live data.
     views = [BATCH, BATCH, REALTIME]
     references = [{"type": "index-pattern", "id": view, "name": f"controlGroup_c{i}:optionsListDataView"}
                   for i, view in enumerate(views)]
@@ -237,10 +216,10 @@ def dashboard():
     for i, (width, height, content) in enumerate(PANELS, 1):
         if x + width > 48:
             x, y, row = 0, y + row, 0
-        key = f"aq{i}"  # not "p1": Kibana mixes up dashboards whose panels share ids when you switch between them
+        key = f"aq{i}"
         panel = {"version": VERSION, "panelIndex": key, "gridData": {"x": x, "y": y, "w": width, "h": height, "i": key}}
         x, row = x + width, max(row, height)
-        if "id" in content:  # saved on its own
+        if "id" in content:
             panel.update(type=content["type"], panelRefName=f"panel_{key}", embeddableConfig={"enhancements": {}})
             references.append({"type": content["type"], "id": content["id"], "name": f"{key}:panel_{key}"})
         else:

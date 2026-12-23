@@ -1,4 +1,3 @@
-# Added when OTEL_POSTGRES=on. Uses the PG_* values from .env.
 receivers:
   postgresql:
     endpoint: ${env:PG_HOST}:${env:PG_PORT}
@@ -8,7 +7,6 @@ receivers:
     connect_database: ${env:PG_DB}
     collection_interval: 300s
     tls:
-      # Encrypted, server certificate not checked: same as sslmode=require in .env.
       insecure: false
       insecure_skip_verify: true
 

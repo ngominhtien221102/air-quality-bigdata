@@ -1,12 +1,3 @@
-"""Publish the batch layer to the shared paths: Parquet, baseline and the Kibana hourly index.
-
-    python spark/jobs/batch/publish_production.py                       # show the plan, change nothing
-    python spark/jobs/batch/publish_production.py --confirm-complete    # publish
-
-The plan comes from the files in data/, counted here without Spark. Spark must then find exactly the same number of
-samples per station and hour in HDFS, so a lost or half-uploaded file stops the baseline instead of shifting it.
-Run ingestion/upload_to_hdfs.py first.
-"""
 import argparse
 import calendar
 from collections import Counter, defaultdict
@@ -26,15 +17,14 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path[:0] = [str(HERE), str(HERE.parent), str(ROOT)]
-import job  # noqa: E402
-from ingestion.fetch_realtime_api import load_env_file  # noqa: E402
-from ingestion.stations_catalog import OPENAQ_ASEAN_LOCATIONS  # noqa: E402
-from otel_lite import Telemetry  # noqa: E402
+import job
+from ingestion.fetch_realtime_api import load_env_file
+from ingestion.stations_catalog import OPENAQ_ASEAN_LOCATIONS
+from otel_lite import Telemetry
 
 MASTER = "aq-spark-master"
 MODULES = ("job", "weather_core", "weather_job", "baseline", "baseline_scope", "publish_baseline",
            "hourly", "hourly_document", "hourly_es")
-# local folder under data/, HDFS folder under /data/raw/, file names
 RAW = {"open_meteo": ("openmeteo/aq", "openmeteo_aq", "*.jsonl"),
        "weather": ("openmeteo/wx", "openmeteo_wx", "*.jsonl"),
        "openaq": ("openaq/raw", "openaq", "location-*.csv.gz")}
@@ -43,7 +33,7 @@ RAW = {"open_meteo": ("openmeteo/aq", "openmeteo_aq", "*.jsonl"),
 def local_files(data, kind):
     folder, _, pattern = RAW[kind]
     files = sorted((data / folder).rglob(pattern))
-    if kind == "openaq":  # leftovers of retired stations are never read
+    if kind == "openaq":
         files = [f for f in files if int(f.name.split("-")[1]) in OPENAQ_ASEAN_LOCATIONS]
     return files
 
@@ -54,7 +44,6 @@ def lines(path):
 
 
 def samples(data, source):
-    """Distinct (country, station, UTC time) in the raw files, mapped to whether PM2.5 is usable."""
     seen = {}
     for path in local_files(data, source):
         for raw in lines(path):
@@ -90,7 +79,6 @@ def make_plan(data):
                 periods.add(f"{when:%Y-%m}")
     if not periods:
         raise SystemExit("No Open-Meteo data in data/openmeteo/aq. Run ingestion/fetch_openmeteo_asean.py first.")
-    # Open-Meteo decides which months are published: OpenAQ files reach a few hours into the month before.
     partitions = sorted(key for key in present if key[1] in periods)
     for seen in found.values():
         for (country, station, when), usable in seen.items():
@@ -107,7 +95,6 @@ def make_plan(data):
 
 
 def weather_months(data, partitions):
-    """Stations per "country period", only for months that every station covers completely."""
     hours = defaultdict(lambda: defaultdict(set))
     for path in local_files(data, "weather"):
         for raw in lines(path):
@@ -122,8 +109,6 @@ def weather_months(data, partitions):
 
 
 def compare_hdfs(data):
-    """The files Spark will read must be the ones that were counted."""
-    # HDFS is read-only for about half a minute after it starts.
     docker("exec", "aq-namenode", "timeout", "120", "hdfs", "dfsadmin", "-safemode", "wait")
     docker("exec", "aq-namenode", "hdfs", "dfs", "-mkdir", "-p", *("/data/raw/" + r[1] for r in RAW.values()))
     listing = docker("exec", "aq-namenode", "hdfs", "dfs", "-ls", "-R", "/data/raw")
@@ -195,12 +180,12 @@ def submit(plan, cores, allow_shrink):
                 print(line, end="", flush=True)
     if process.wait():
         raise SystemExit("Publication stopped. What was already published stays; the cause is at the end of the log.")
-    # The copied files belong to root. Leaving them behind would not matter, so this must not fail the run.
     subprocess.run(["docker", "exec", "-u", "0", MASTER, "rm", "-r", remote], capture_output=True)
 
 
 def main():
-    cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    cli = argparse.ArgumentParser(
+        description="Publish Parquet, baseline and the Kibana hourly index. Shows the plan only, unless --confirm-complete is given.")
     cli.add_argument("--data", type=Path, default=ROOT / "data")
     cli.add_argument("--confirm-complete", action="store_true", help="the plan is right, publish it")
     cli.add_argument("--periods", help="publish only these months, e.g. 2024-11,2024-12 (baseline and hourly always "
@@ -238,7 +223,7 @@ def main():
         return
     if gaps and not args.allow_missing_source:
         raise SystemExit(1)
-    load_env_file(ROOT / ".env")  # for OTEL_EXPORTER_OTLP_ENDPOINT
+    load_env_file(ROOT / ".env")
     start, code = perf_counter(), 1
     try:
         free_resources(args.cores)
