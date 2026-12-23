@@ -65,7 +65,7 @@ def table(title, columns):
 def search(identifier, title, view, columns, query=""):
     return {"type": "search", "id": identifier, "references": [
         {"type": "index-pattern", "id": view, "name": "kibanaSavedObjectMeta.searchSourceJSON.index"}],
-        "attributes": {"title": title, "columns": columns, "sort": [["@timestamp", "desc"]], "kibanaSavedObjectMeta": {
+        "attributes": {"title": title, "description": "", "columns": columns, "sort": [["@timestamp", "desc"]], "kibanaSavedObjectMeta": {
             "searchSourceJSON": json.dumps({"query": {"query": query, "language": "kuery"}, "filter": [],
                                             "indexRefName": "kibanaSavedObjectMeta.searchSourceJSON.index"})}}}
 

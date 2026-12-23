@@ -162,7 +162,7 @@ STATION_MAP = {
 ALERT_TABLE = {
     "type": "search", "id": "aq-alert-list",
     "references": [{"type": "index-pattern", "id": ALERTS, "name": "kibanaSavedObjectMeta.searchSourceJSON.index"}],
-    "attributes": {"title": "Cảnh báo mới nhất", "columns": ["city", "alert_type", "severity", "observed_value",
+    "attributes": {"title": "Cảnh báo mới nhất", "description": "", "columns": ["city", "alert_type", "severity", "observed_value",
                                                              "z_score", "aqi", "is_simulated", "message"],
                    "sort": [["detected_at", "desc"]], "kibanaSavedObjectMeta": {"searchSourceJSON": json.dumps(
                        {"query": {"query": "", "language": "kuery"}, "filter": [],
