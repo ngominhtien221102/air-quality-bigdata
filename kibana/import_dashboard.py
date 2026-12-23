@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Nhập dashboard.ndjson vào Kibana. Chạy bởi service `kibana-init` mỗi lần `docker compose up`.
-
-Mặc định chỉ nhập khi Kibana chưa có dashboard này, để không ghi đè phần nhóm đã sửa trên giao diện.
-KIBANA_OVERWRITE=1: ghi đè bằng bản trong Git.
-"""
 import base64
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -25,7 +21,20 @@ def call(method, path, body=None, content_type="application/json"):
         return json.load(response)
 
 
+def wait_until_ready(url, seconds=300):
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": AUTH}), timeout=15):
+                return
+        except OSError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(3)
+
+
 def main():
+    wait_until_ready(KIBANA + "/api/status")
     overwrite = os.environ.get("KIBANA_OVERWRITE") == "1"
     if not overwrite:
         found = call("GET", "/api/saved_objects/_find?type=dashboard&per_page=1000&fields=title")["saved_objects"]

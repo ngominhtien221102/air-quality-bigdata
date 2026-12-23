@@ -1,12 +1,7 @@
-"""Prepare Elasticsearch and Kibana for monitoring. Safe to run again.
-
-1. Deletes monitoring data after OPS_RETENTION_DAYS (project indices are not touched).
-2. Creates the mapping of the `ops-alerts` index (history of warnings).
-3. Imports the "Air Quality - Operations" dashboard.
-"""
 import base64
 import json
 import os
+import time
 import urllib.request
 import uuid
 from pathlib import Path
@@ -25,10 +20,23 @@ def call(method, url, body, content_type="application/json"):
         return json.load(response)
 
 
+def wait_until_ready(url, seconds=300):
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": AUTH}), timeout=15):
+                return
+        except OSError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(3)
+
+
 def main():
+    wait_until_ready(f"{ES}/_cluster/health?wait_for_status=yellow&timeout=10s")
+    wait_until_ready(f"{KIBANA}/api/status")
     days = int(os.environ.get("OPS_RETENTION_DAYS", "14"))
     for kind in ("metrics", "logs"):
-        # Component templates that the built-in OTel index templates read for local settings.
         call("PUT", f"{ES}/_component_template/{kind}-otel@custom",
              {"template": {"lifecycle": {"data_retention": f"{days}d"},
                            "settings": {"index.number_of_replicas": 0, "index.lifecycle.prefer_ilm": False}}})
@@ -43,7 +51,7 @@ def main():
     print("ops-alerts template ready")
     try:
         import_dashboard()
-    except Exception as exc:  # metrics and warnings must start even if the dashboard cannot be imported
+    except Exception as exc:
         print(f"WARNING: dashboard import failed: {exc}")
 
 
