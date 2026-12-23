@@ -7,7 +7,7 @@
 ## 1. Phạm vi dữ liệu & Mục tiêu 3V
 
 * **Phạm vi địa lý (2 tầng):**
-  * **Batch Layer (Volume — 5 đến 8 GB raw):** Kho lịch sử OpenAQ Archive (AWS S3) của cụm **Đông Nam Á (ASEAN)**: `VN`, `TH`, `ID`, `MY`, `SG`, `PH`.
+  * **Batch Layer (Volume — 5 đến 8 GB raw):** Kho lịch sử OpenAQ Archive (AWS S3) của cụm **Đông Nam Á (ASEAN)**: `VN`, `TH`, `ID`, `SG`, `PH`, `LA`. `MY` chỉ có Open-Meteo, vì chưa tìm được trạm OpenAQ đủ dữ liệu.
   * **Phân tích sâu & Speed Layer (Trọng tâm):** **Việt Nam** (3 miền Bắc – Trung – Nam: Hà Nội, Hải Phòng, Bắc Ninh, Đà Nẵng, Huế, TP.HCM, Bình Dương, Cần Thơ...).
 * **Mục tiêu 3V:**
   * **Volume:** 5–8 GB dữ liệu lịch sử raw (~20–50 triệu bản ghi) lưu dạng Parquet trên HDFS.
@@ -30,6 +30,13 @@
   * `151–200`: `UNHEALTHY` — Xấu (Đỏ) → **Phát cảnh báo**
   * `201–300`: `VERY_UNHEALTHY` — Rất xấu (Tím) → **Phát cảnh báo**
   * `> 300`: `HAZARDOUS` — Nguy hại (Nâu đậm) → **Phát cảnh báo khẩn**
+* **Bảng quy đổi PM2.5 → AQI:** bản US EPA có hiệu lực từ **06/05/2024**, áp dụng cho mọi dữ liệu kể cả năm cũ để so sánh được với nhau. Nồng độ được **cắt** (không làm tròn) còn 1 chữ số thập phân trước khi tra bảng:
+
+  | PM2.5 (µg/m³) | 0–9.0 | 9.1–35.4 | 35.5–55.4 | 55.5–125.4 | 125.5–225.4 | 225.5–325.4 | > 325.4 |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | AQI | 0–50 | 51–100 | 101–150 | 151–200 | 201–300 | 301–500 | 500 |
+
+  Code: `ingestion/normalizer.py` (Ingestion, Batch) và `spark/jobs/speed/rules.py` (Speed); unit test kiểm tra hai bảng giống nhau.
 
 ### 2.1. Quy tắc chuẩn hoá theo từng nguồn dữ liệu (Bắt buộc trước khi đẩy vào Kafka/Parquet)
 * **WAQI / AQICN API:** Trả về chỉ số **AQI theo từng chất (`iaqi.pm25.v`)**, **KHÔNG phải nồng độ $\mu\text{g/m}^3$**. Adapter tuyệt đối không gán trực tiếp `iaqi.pm25.v = 120` thành `pm25 = 120 µg/m³`; phải giữ `raw_value`, `raw_unit = "us_epa_aqi"`, đặt `aqi = 120` và quy đổi ngược (hoặc để `pm25 = null` nếu không quy đổi).
@@ -56,7 +63,7 @@
   "o3": 41.5,
   "so2": 12.1,
   "co": 0.9,
-  "aqi": 165,
+  "aqi": 170,
   "raw_value": 82.4,
   "raw_unit": "ug/m3",
   "source": "simulator",
@@ -101,7 +108,7 @@ Do **Speed Layer (C)** phát ra khi phát hiện bất thường:
   "baseline_mean": 52.3,
   "baseline_std": 18.4,
   "z_score": 7.95,
-  "aqi": 248,
+  "aqi": 273,
   "is_simulated": true,
   "message": "PM2.5 tang dot bien (z=7.95) tai tram VN-HN-001"
 }
@@ -128,7 +135,7 @@ Do **Speed Layer (C)** phát ra khi phát hiện bất thường:
 
 ---
 
-## 5. Hợp đồng PostgreSQL — Aiven Cloud (Dùng chung cả 5 người)
+## 5. Hợp đồng PostgreSQL — cloud, dùng chung cả 5 người (hiện ở Railway)
 
 Script khởi tạo đầy đủ nằm tại [sql/init_tables.sql](../sql/init_tables.sql), gồm 4 bảng:
 1. **`stations`**: Metadata trạm đo (`station_id`, `station_name`, `country`, `city`, `region` [`NORTH`/`CENTRAL`/`SOUTH`/`ASEAN`], `lat`, `lon`, `source`, `is_active`).
@@ -149,11 +156,11 @@ Script khởi tạo đầy đủ nằm tại [sql/init_tables.sql](../sql/init_t
 
 | Index Name | Ai ghi | Mục đích & Quy tắc chống trùng |
 | --- | --- | --- |
-| `aqi_batch_hourly` | **B (Batch)** | Thống kê lịch sử theo `(station_id, hour_ts)` cho chuỗi thời gian & Heatmap Giờ × Thứ. Trường `location` phải map kiểu **`geo_point`**. |
+| `aqi_batch_hourly` (alias) | **B (Batch)** | Trỏ tới bản mới nhất `aqi_batch_hourly_v<thời gian>_<mã>`; Batch ghi xong bản mới rồi mới chuyển alias. Thống kê lịch sử theo `(station_id, hour_ts)` cho chuỗi thời gian & Heatmap Giờ × Thứ. Trường `location` phải map kiểu **`geo_point`**. |
 | `aqi_rt_5m` | **C (Speed)** | Trung bình cửa sổ 5 phút gần nhất cho đường Realtime & Bản đồ AQI hiện tại. Dùng `_id = "{station_id}_{window_start}"` để upsert an toàn. |
 | `alerts` | **C (Speed)** | Danh sách cảnh báo mới nhất cho bảng Alerts trên Kibana. Dùng `_id = alert_id`. |
 
-**Quy tắc gộp Batch View & Realtime View trên Kibana:**
+**Quy tắc gộp Batch View & Realtime View trên Kibana** (dashboard "Chất lượng không khí", tạo bởi `kibana/build_dashboard.py`)**:**
 * Biểu đồ chuỗi thời gian vẽ **2 lớp (layers)**: đường trung bình lịch sử lấy từ `aqi_batch_hourly`, đường hiện tại chồng lên từ `aqi_rt_5m`.
 * Bản đồ trạm hiện tại lấy bản ghi mới nhất theo từng `station_id` từ `aqi_rt_5m` (fallback sang `aqi_batch_hourly` cho các trạm ASEAN chỉ có dữ liệu lịch sử).
 
