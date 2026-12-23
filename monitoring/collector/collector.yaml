@@ -26,11 +26,9 @@ receivers:
       container.memory.percent: {enabled: true}
       container.cpu.utilization: {enabled: true}
 
-  # Driver UI of the running Spark applications. Each only answers while its job is running.
-  apache_spark:            # batch jobs
-    endpoint: http://spark-master:4040
-    collection_interval: 60s
-  apache_spark/speed:      # speed layer service
+  # Driver UI of the speed layer. Batch jobs report their own result, so they are not scraped: their driver UI
+  # only exists for a minute or so, and every other scrape would log an error.
+  apache_spark/speed:
     endpoint: http://speed-layer:4040
     collection_interval: 60s
 
@@ -74,7 +72,7 @@ service:
     metrics: {level: none}
   pipelines:
     metrics:
-      receivers: [otlp, kafka_metrics, elasticsearch, docker_stats, apache_spark, apache_spark/speed, http_check]
+      receivers: [otlp, kafka_metrics, elasticsearch, docker_stats, apache_spark/speed, http_check]
       processors: [memory_limiter, filter/elasticsearch]
       exporters: [elasticsearch]
     logs/app:

@@ -62,7 +62,7 @@ python monitoring/track.py --job baseline -- docker exec aq-spark-master /opt/sp
 - The collector runs as root with access to the Docker socket, which it needs for container metrics and logs. Its port
   listens on `127.0.0.1` only. Do not publish it to a network.
 - Monitoring data is deleted after 14 days. This does not touch the project's own indices.
-- When no Spark job runs, the collector logs one "Error scraping metrics" line per minute for `apache_spark`. That is normal.
+- The collector logs "Error scraping metrics" lines while a service is starting or stopped. They are only a problem if they keep repeating.
 
 ## Backup
 
