@@ -1,0 +1,152 @@
+# =============================================================================
+# Monitoring (OpenTelemetry) and backup additions. Use together with the main file:
+#   docker compose -f docker-compose.yml -f docker-compose.ops.yml --profile all up -d
+# See docs/OPERATIONS.md.
+# =============================================================================
+
+x-logging: &capped-logs
+  # A cap on log size.
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  # Receives and scrapes telemetry, writes it to Elasticsearch data streams.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:${OTEL_COLLECTOR_VERSION:-0.167.0}
+    container_name: aq-otel-collector
+    logging: *capped-logs
+    profiles: ["serving", "all"]
+    restart: unless-stopped
+    # root: needed to read the Docker socket.
+    user: "0"
+    command:
+      - --config=/etc/otelcol/collector.yaml
+      - --config=/etc/otelcol/postgres-${OTEL_POSTGRES:-off}.yaml
+    ports:
+      - "127.0.0.1:4318:4318"   # OTLP/HTTP for Python scripts on the host
+    environment:
+      GOMEMLIMIT: 200MiB
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      PG_HOST: ${PG_HOST:-}
+      PG_PORT: ${PG_PORT:-11818}
+      PG_DB: ${PG_DB:-defaultdb}
+      PG_USER: ${PG_USER:-}
+      PG_PASSWORD: ${PG_PASSWORD:-}
+    volumes:
+      - ./monitoring/collector:/etc/otelcol:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    mem_limit: 300m
+    depends_on:
+      ops-init:
+        condition: service_completed_successfully
+    networks:
+      - bigdata-net
+
+  # One-shot: metric retention, alert index, Kibana dashboard.
+  ops-init:
+    image: python:3.12-alpine
+    container_name: aq-ops-init
+    profiles: ["serving", "all"]
+    restart: "no"
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      OPS_RETENTION_DAYS: ${OPS_RETENTION_DAYS:-14}
+    volumes:
+      - ./monitoring:/monitoring:ro
+    command: ["python3", "/monitoring/setup.py"]
+    depends_on:
+      kibana:
+        condition: service_healthy
+    networks:
+      - bigdata-net
+
+  # HDFS, disk and data-freshness probes, errors from container logs, and warnings by Telegram or email.
+  ops-monitor:
+    image: python:3.12-alpine
+    container_name: aq-ops-monitor
+    logging: *capped-logs
+    profiles: ["serving", "all"]
+    restart: unless-stopped
+    environment:
+      PYTHONUNBUFFERED: "1"
+      PYTHONPATH: /app
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      MONITOR_INTERVAL_SEC: ${MONITOR_INTERVAL_SEC:-60}
+      MONITOR_GRACE_SEC: ${MONITOR_GRACE_SEC:-300}
+      MONITOR_REPEAT_HOURS: ${MONITOR_REPEAT_HOURS:-12}
+      MONITOR_SERVICES: ${MONITOR_SERVICES:-namenode,datanode,kafka,spark-master,spark-worker,kibana}
+      ALERT_STREAM_SILENT_SEC: ${ALERT_STREAM_SILENT_SEC:-180}
+      ALERT_LAG_MESSAGES: ${ALERT_LAG_MESSAGES:-20000}
+      ALERT_STATION_AGE_HOURS: ${ALERT_STATION_AGE_HOURS:-3}
+      ALERT_DISK_FREE_PERCENT: ${ALERT_DISK_FREE_PERCENT:-10}
+      ALERT_BACKUP_AGE_HOURS: ${ALERT_BACKUP_AGE_HOURS:-26}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+    volumes:
+      - ./monitoring/monitor.py:/app/monitor.py:ro
+      - ./monitoring/container_logs.py:/app/container_logs.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./spark/jobs/otel_lite.py:/app/otel_lite.py:ro
+      - ./docs:/hostdisk:ro     # any project folder: used only to read free space on that drive
+      - ops_state:/state
+    command: ["python3", "/app/monitor.py"]
+    mem_limit: 96m
+    depends_on:
+      ops-init:
+        condition: service_completed_successfully
+    networks:
+      - bigdata-net
+
+  # The speed layer and batch jobs report their own progress.
+  speed-layer:
+    logging: *capped-logs
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_ENDPOINT_IN_DOCKER-http://otel-collector:4318}
+  spark-master:
+    logging: *capped-logs
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_ENDPOINT_IN_DOCKER-http://otel-collector:4318}
+
+  # Folder where Elasticsearch may write snapshots; uid 1000 is the elasticsearch user.
+  es-snapshot-init:
+    image: alpine:3.20
+    container_name: aq-es-snapshot-init
+    profiles: ["serving", "all"]
+    restart: "no"
+    command: ["chown", "1000:0", "/snapshots"]
+    volumes:
+      - es_snapshots:/snapshots
+    networks:
+      - bigdata-net
+
+  elasticsearch:
+    logging: *capped-logs
+    environment:
+      path.repo: /usr/share/elasticsearch/snapshots
+    volumes:
+      - es_snapshots:/usr/share/elasticsearch/snapshots
+    depends_on:
+      es-snapshot-init:
+        condition: service_completed_successfully
+
+  namenode:
+    logging: *capped-logs
+  datanode:
+    logging: *capped-logs
+  kafka:
+    logging: *capped-logs
+  spark-worker:
+    logging: *capped-logs
+  kibana:
+    logging: *capped-logs
+
+volumes:
+  ops_state:
+  es_snapshots:
+    name: aq_es_snapshots
