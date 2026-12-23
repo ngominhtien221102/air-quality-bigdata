@@ -1,0 +1,74 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+  kafka_metrics:
+    brokers: ["kafka:9092"]
+    scrapers: [brokers, topics, consumers]
+    collection_interval: 60s
+
+  elasticsearch:
+    endpoint: http://elasticsearch:9200
+    username: elastic
+    password: ${env:ELASTIC_PASSWORD}
+    indices: []
+    collection_interval: 60s
+
+  docker_stats:
+    endpoint: unix:///var/run/docker.sock
+    collection_interval: 60s
+    metrics:
+      container.memory.percent: {enabled: true}
+      container.cpu.utilization: {enabled: true}
+
+  apache_spark/speed:
+    endpoint: http://speed-layer:4040
+    collection_interval: 60s
+
+  http_check:
+    collection_interval: 60s
+    targets:
+      - endpoint: http://namenode:9870/
+      - endpoint: http://datanode:9864/
+      - endpoint: http://spark-master:8080/
+      - endpoint: http://spark-worker:8081/
+      - endpoint: http://kibana:5601/login
+
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 220
+    spike_limit_mib: 50
+  filter/elasticsearch:
+    error_mode: ignore
+    metrics:
+      metric:
+        - >-
+          IsMatch(name, "^(elasticsearch|jvm)\\.") and not
+          IsMatch(name, "^(elasticsearch\\.(cluster\\.(health|shards)|node\\.(fs\\.disk|documents))|jvm\\.memory\\.heap)")
+
+exporters:
+  elasticsearch:
+    endpoint: http://elasticsearch:9200
+    user: elastic
+    password: ${env:ELASTIC_PASSWORD}
+    mapping:
+      allowed_modes: [otel]
+    retry: {max_retries: 10, initial_interval: 1s, max_interval: 30s}
+    sending_queue: {queue_size: 100}
+
+service:
+  telemetry:
+    logs: {level: error, disable_stacktrace: true}
+    metrics: {level: none}
+  pipelines:
+    metrics:
+      receivers: [otlp, kafka_metrics, elasticsearch, docker_stats, apache_spark/speed, http_check]
+      processors: [memory_limiter, filter/elasticsearch]
+      exporters: [elasticsearch]
+    logs/app:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [elasticsearch]

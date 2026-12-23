@@ -1,7 +1,8 @@
-"""Elasticsearch client restricted to a new, run-owned hourly sandbox."""
+"""Elasticsearch client restricted to run-owned hourly indices."""
 import base64
 import json
 import os
+from datetime import datetime, timezone
 import re
 import time
 import uuid
@@ -11,6 +12,9 @@ from urllib.request import Request, urlopen
 from es_sink import _RETRYABLE_HTTP
 
 TEMPLATE = "aqi_batch_hourly_tpl"
+ALIAS = "aqi_batch_hourly"
+VERSION = ALIAS + r"_v\d{14}_[0-9a-f]{8}"
+OWNED = r"aqi_batch_sandbox_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|" + VERSION
 FIELDS = dict(station_id="keyword", country="keyword", city="keyword", region="keyword",
               location="geo_point", hour_ts="date", pm25="double", pm10="double", aqi="integer")
 
@@ -71,8 +75,8 @@ def inspect_items(result, pending, index):
 
 
 def send_batch(index, pairs):
-    if not re.fullmatch(r"aqi_batch_sandbox_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", index):
-        raise ValueError("sandbox UUID required")
+    if not re.fullmatch(OWNED, index):
+        raise ValueError("an index created by this run is required")
     if not 1 <= len(pairs) <= 500:
         raise ValueError("invalid bulk size")
     pending = pairs
@@ -145,6 +149,52 @@ class Sandbox:
                 raise RuntimeError("unconfirmed cleanup")
             self._owner = None
             print("removed", self.name)
+
+
+class Production(Sandbox):
+    def __init__(self):
+        super().__init__()
+        self._name = f"{ALIAS}_v{datetime.now(timezone.utc):%Y%m%d%H%M%S}_{uuid.uuid4().hex[:8]}"
+
+    @staticmethod
+    def current():
+        try:
+            names = list(request("GET", "/_alias/" + ALIAS))
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            try:
+                request("GET", "/" + ALIAS)
+            except HTTPError as missing:
+                if missing.code == 404:
+                    return None
+                raise
+            raise RuntimeError(f"{ALIAS} is a plain index, not an alias. Rename or delete it before publishing")
+        if len(names) != 1 or not re.fullmatch(VERSION, names[0]):
+            raise RuntimeError(f"alias {ALIAS} points to unexpected indices: {names}")
+        return names[0]
+
+    def activate(self, documents, allow_shrink=False):
+        self.verify_owner()
+        count = request("GET", "/" + self.name + "/_count")["count"]
+        if not documents or count != documents:
+            raise RuntimeError(f"expected {documents} documents, the new version has {count}")
+        old = self.current()
+        if old and not allow_shrink:
+            before = request("GET", "/" + old + "/_count")["count"]
+            if count < before:
+                raise RuntimeError(f"the new version has {count} documents, the current one {before}")
+        actions = [{"add": {"index": self.name, "alias": ALIAS}}]
+        if old:
+            actions.insert(0, {"remove": {"index": old, "alias": ALIAS}})
+        if not request("POST", "/_aliases", {"actions": actions}).get("acknowledged"):
+            raise RuntimeError("alias change not confirmed")
+        self._owner = None
+        print("activated", self.name, count, "documents, previous", old, flush=True)
+        for name in request("GET", "/" + ALIAS + "_v*/_settings"):
+            if re.fullmatch(VERSION, name) and name not in (self.name, old):
+                request("DELETE", "/" + name)
+                print("removed old version", name)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,10 @@ from typing import Callable, Iterable, Optional
 _RETRYABLE_HTTP = {429, 500, 502, 503, 504}
 
 
+class EsUnavailable(RuntimeError):
+    pass
+
+
 def _send_bulk_batch(
     docs_with_ids: list,
     index_name: str,
@@ -54,12 +58,13 @@ def _send_bulk_batch(
                 time.sleep(base_backoff * (2 ** attempt))
                 continue
             err_body = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"ES _bulk HTTP {exc.code}: {err_body}") from exc
+            error = EsUnavailable if exc.code in _RETRYABLE_HTTP else RuntimeError
+            raise error(f"ES _bulk HTTP {exc.code}: {err_body}") from exc
         except Exception as exc:
             if attempt < max_retries:
                 time.sleep(base_backoff * (2 ** attempt))
                 continue
-            raise RuntimeError(f"ES _bulk request failed after {max_retries + 1} attempts: {exc}") from exc
+            raise EsUnavailable(f"ES _bulk request failed after {max_retries + 1} attempts: {exc}") from exc
 
         if not result.get("errors"):
             return
@@ -82,7 +87,7 @@ def _send_bulk_batch(
         if not retry_items:
             return
         if attempt >= max_retries:
-            raise RuntimeError(f"ES _bulk failed after retries for {len(retry_items)} items")
+            raise EsUnavailable(f"ES _bulk failed after retries for {len(retry_items)} items")
         pending = retry_items
         time.sleep(base_backoff * (2 ** attempt))
 

@@ -31,28 +31,30 @@ VIETNAM_CITIES = [
 # Schema: location_id -> metadata dict
 OPENAQ_ASEAN_LOCATIONS = {
     # --- Vietnam (VN) ---
-    7441:    {"station_id": "OAQ-7441",    "station_name": "US Embassy Hanoi",           "country": "VN", "city": "Hanoi",            "region": "NORTH", "lat": 21.0215, "lon": 105.8188},
-    2161290: {"station_id": "OAQ-2161290", "station_name": "Hanoi OpenAQ #2161290",      "country": "VN", "city": "Hanoi",            "region": "NORTH", "lat": 21.0285, "lon": 105.8542},
-    2161291: {"station_id": "OAQ-2161291", "station_name": "Hanoi OpenAQ #2161291",      "country": "VN", "city": "Hanoi",            "region": "NORTH", "lat": 21.0330, "lon": 105.8100},
-    2161292: {"station_id": "OAQ-2161292", "station_name": "Hanoi OpenAQ #2161292",      "country": "VN", "city": "Hanoi",            "region": "NORTH", "lat": 21.0150, "lon": 105.8250},
-    2161293: {"station_id": "OAQ-2161293", "station_name": "Hanoi OpenAQ #2161293",      "country": "VN", "city": "Hanoi",            "region": "NORTH", "lat": 21.0400, "lon": 105.7850},
-    2161294: {"station_id": "OAQ-2161294", "station_name": "Hanoi OpenAQ #2161294",      "country": "VN", "city": "Hanoi",            "region": "NORTH", "lat": 20.9950, "lon": 105.8450},
-    2161295: {"station_id": "OAQ-2161295", "station_name": "Hanoi OpenAQ #2161295",      "country": "VN", "city": "Hanoi",            "region": "NORTH", "lat": 21.0500, "lon": 105.8300},
-    3276359: {"station_id": "OAQ-3276359", "station_name": "Ho Chi Minh OpenAQ #3276359","country": "VN", "city": "Ho Chi Minh City", "region": "SOUTH", "lat": 10.7829, "lon": 106.7000},
+    7441:    {"station_id": "OAQ-7441", "station_name": "US Diplomatic Post Hanoi", "country": "VN", "city": "Hanoi", "region": "NORTH", "lat": 21.021939, "lon": 105.818806},
+    2161290: {"station_id": "OAQ-2161290", "station_name": "An Khanh", "country": "VN", "city": "Hanoi", "region": "NORTH", "lat": 21.0024, "lon": 105.7181},
+    2161291: {"station_id": "OAQ-2161291", "station_name": "Cau Dien", "country": "VN", "city": "Hanoi", "region": "NORTH", "lat": 21.0398, "lon": 105.7652},
+    2161292: {"station_id": "OAQ-2161292", "station_name": "46 Luu Quang Vu", "country": "VN", "city": "Hanoi", "region": "NORTH", "lat": 21.0152, "lon": 105.7999},
+    2161293: {"station_id": "OAQ-2161293", "station_name": "Chuc Son", "country": "VN", "city": "Hanoi", "region": "NORTH", "lat": 20.92, "lon": 105.7123},
+    2161294: {"station_id": "OAQ-2161294", "station_name": "Cung thieu nhi", "country": "VN", "city": "Hanoi", "region": "NORTH", "lat": 21.0284, "lon": 105.8556},
+    2161295: {"station_id": "OAQ-2161295", "station_name": "Dam Trau", "country": "VN", "city": "Hanoi", "region": "NORTH", "lat": 21.0119, "lon": 105.8644},
+    3276359: {"station_id": "OAQ-3276359", "station_name": "One Verandah Ciel", "country": "VN", "city": "Ho Chi Minh City", "region": "SOUTH", "lat": 10.77698, "lon": 106.751552},
     # --- Thailand (TH) ---
-    225579:  {"station_id": "OAQ-225579",  "station_name": "Bangkok - PCD #225579",      "country": "TH", "city": "Bangkok",          "region": "ASEAN", "lat": 13.7563, "lon": 100.5018},
-    225580:  {"station_id": "OAQ-225580",  "station_name": "Bangkok - PCD #225580",      "country": "TH", "city": "Bangkok",          "region": "ASEAN", "lat": 13.7367, "lon": 100.5231},
-    225581:  {"station_id": "OAQ-225581",  "station_name": "Bangkok - PCD #225581",      "country": "TH", "city": "Bangkok",          "region": "ASEAN", "lat": 13.7900, "lon": 100.5500},
-    225636:  {"station_id": "OAQ-225636",  "station_name": "Chiang Mai - PCD #225636",   "country": "TH", "city": "Chiang Mai",       "region": "ASEAN", "lat": 18.7883, "lon": 98.9853},
+    225580:  {"station_id": "OAQ-225580", "station_name": "National Housing Authority Klongchan", "country": "TH", "city": "Bangkok", "region": "ASEAN", "lat": 13.779873, "lon": 100.646009},
+    225631:  {"station_id": "OAQ-225631", "station_name": "NESDC Office", "country": "TH", "city": "Bangkok", "region": "ASEAN", "lat": 13.756281, "lon": 100.514267},
+    225650:  {"station_id": "OAQ-225650", "station_name": "Public Relations Department", "country": "TH", "city": "Bangkok", "region": "ASEAN", "lat": 13.783185, "lon": 100.540489},
+    225579:  {"station_id": "OAQ-225579", "station_name": "Yupparaj Wittayalai School", "country": "TH", "city": "Chiang Mai", "region": "ASEAN", "lat": 18.7909333, "lon": 98.99},
     # --- Indonesia (ID) ---
-    8118:    {"station_id": "OAQ-8118",    "station_name": "Jakarta Central US Embassy", "country": "ID", "city": "Jakarta",          "region": "ASEAN", "lat": -6.1825, "lon": 106.8342},
-    8172:    {"station_id": "OAQ-8172",    "station_name": "Jakarta South US Embassy",   "country": "ID", "city": "Jakarta",          "region": "ASEAN", "lat": -6.2367, "lon": 106.7932},
+    8637:    {"station_id": "OAQ-8637", "station_name": "US Diplomatic Post Jakarta Central", "country": "ID", "city": "Jakarta", "region": "ASEAN", "lat": -6.182536, "lon": 106.834236},
+    8320:    {"station_id": "OAQ-8320", "station_name": "US Diplomatic Post Jakarta South", "country": "ID", "city": "Jakarta", "region": "ASEAN", "lat": -6.236704, "lon": 106.793244},
     # --- Singapore (SG) ---
-    2178:    {"station_id": "OAQ-2178",    "station_name": "Singapore Central",          "country": "SG", "city": "Singapore",        "region": "ASEAN", "lat": 1.3521,  "lon": 103.8198},
-    # --- Laos / Philippines / Malaysia (ASEAN regional comparison) ---
-    10829:   {"station_id": "OAQ-10829",   "station_name": "Vientiane US Embassy",       "country": "LA", "city": "Vientiane",        "region": "ASEAN", "lat": 17.9757, "lon": 102.6331},
-    225695:  {"station_id": "OAQ-225695",  "station_name": "Manila Metro #225695",       "country": "PH", "city": "Manila",           "region": "ASEAN", "lat": 14.5995, "lon": 120.9842},
+    367925:  {"station_id": "OAQ-367925", "station_name": "Singapore Central", "country": "SG", "city": "Singapore", "region": "ASEAN", "lat": 1.35735, "lon": 103.82},
+    # --- Laos / Philippines (ASEAN regional comparison) ---
+    8893:    {"station_id": "OAQ-8893", "station_name": "US Diplomatic Post Vientiane", "country": "LA", "city": "Vientiane", "region": "ASEAN", "lat": 17.896122, "lon": 102.64},
+    3015285: {"station_id": "OAQ-3015285", "station_name": "Manila (OpenAQ 3015285)", "country": "PH", "city": "Manila", "region": "ASEAN", "lat": 14.58853, "lon": 121.05822},
 }
+
+RETIRED_STATION_IDS = ["OAQ-8118", "OAQ-8172", "OAQ-2178", "OAQ-10829", "OAQ-225695", "OAQ-225581", "OAQ-225636"]
 
 # Major ASEAN benchmark cities for Open-Meteo regional comparison (Batch 2.1)
 ASEAN_BENCHMARK_CITIES = [

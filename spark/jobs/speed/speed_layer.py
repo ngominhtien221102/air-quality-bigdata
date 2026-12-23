@@ -10,7 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pyspark.sql import DataFrame, SparkSession, functions as F, types as T  # noqa: E402
 
-from speed import rules  # noqa: E402
+from otel_lite import Telemetry
+from speed import rules, telemetry  # noqa: E402
+from speed.supervisor import Supervisor
 from speed.sinks import EsClient, PgAlertSink, publish_kafka  # noqa: E402
 
 AQ_SCHEMA = T.StructType([
@@ -513,7 +515,10 @@ def main(argv=None):
     def checkpoint(name):
         return f"{args.checkpoint_root.rstrip('/')}/{name}/"
 
-    es = EsClient(args.es_url, args.es_password)
+    def es_waiting(waited, exc):
+        log(f"WARN Elasticsearch is not available for {waited:.0f}s, holding the batch: {str(exc)[:200]}")
+
+    es = EsClient(args.es_url, args.es_password, on_wait=es_waiting)
     log(f"ES mapping {args.rt_index}: {es.ensure_mapping(args.rt_index, RT_MAPPING)}")
     baseline = BaselineCache(spark, args)
     baseline.get()
@@ -530,45 +535,56 @@ def main(argv=None):
                 .option("checkpointLocation", checkpoint(name))
                 .trigger(processingTime=args.trigger).start())
 
-    q_real = aq_query("speed_aq_real", False, args.real_watermark)
-    q_sim = aq_query("speed_aq_sim", True, args.watermark)
-
-    bad = classify(parse(source()), args.countries).where(F.col("reason") == "sensor_fault")
-    q_fault = (fault_aggregate(bad, args.watermark, args.window)
-               .writeStream.queryName("speed_sensor_fault").outputMode("update")
-               .foreachBatch(make_fault_handler(args, publisher))
-               .option("checkpointLocation", checkpoint("speed_sensor_fault"))
-               .trigger(processingTime=args.trigger).start())
+    def fault_query():
+        bad = classify(parse(source()), args.countries).where(F.col("reason") == "sensor_fault")
+        return (fault_aggregate(bad, args.watermark, args.window)
+                .writeStream.queryName("speed_sensor_fault").outputMode("update")
+                .foreachBatch(make_fault_handler(args, publisher))
+                .option("checkpointLocation", checkpoint("speed_sensor_fault"))
+                .trigger(processingTime=args.trigger).start())
 
     totals = {}
-    q_quality = (classify(parse(source()), args.countries).select("reason")
-                 .writeStream.queryName("speed_quality")
-                 .foreachBatch(make_quality_handler(totals))
-                 .option("checkpointLocation", checkpoint("speed_quality"))
-                 .trigger(processingTime=args.trigger).start())
-    queries = [q_real, q_sim, q_fault, q_quality]
 
-    log("started queries: " + ", ".join(q.name for q in queries))
+    def quality_query():
+        return (classify(parse(source()), args.countries).select("reason")
+                .writeStream.queryName("speed_quality")
+                .foreachBatch(make_quality_handler(totals))
+                .option("checkpointLocation", checkpoint("speed_quality"))
+                .trigger(processingTime=args.trigger).start())
+
+    reporter = telemetry.StreamReporter(Telemetry("speed-layer"), totals)
+    supervisor = Supervisor({
+        "speed_aq_real": lambda: aq_query("speed_aq_real", False, args.real_watermark),
+        "speed_aq_sim": lambda: aq_query("speed_aq_sim", True, args.watermark),
+        "speed_sensor_fault": fault_query,
+        "speed_quality": quality_query,
+    }, log, on_failure=reporter.failed)
+    supervisor.start()
+    log("started queries: " + ", ".join(supervisor.names))
     try:
-        last = 0.0
-        while all(q.isActive for q in queries):
+        last = last_report = 0.0
+        while supervisor.check():
             time.sleep(5)
+            queries = supervisor.running()
+            if time.time() - last_report >= 30:
+                last_report = time.time()
+                reporter.report(queries, supervisor.recent_failures())
             if time.time() - last >= 60:
                 last = time.time()
-                for q in (q_real, q_sim):
+                for q in queries:
+                    if q.name not in ("speed_aq_real", "speed_aq_sim"):
+                        continue
                     p = q.lastProgress or {}
                     ops = p.get("stateOperators") or [{}]
                     log(f"progress {q.name}: inputRows={p.get('numInputRows')} "
                         f"watermark={p.get('eventTime', {}).get('watermark')} "
                         f"stateRows={ops[0].get('numRowsTotal')} lateDropped={ops[0].get('numRowsDroppedByWatermark')}")
-        for q in queries:
-            if q.exception():
-                log(f"query {q.name} failed: {q.exception()}")
+        reporter.ended(supervisor.names, telemetry.FAILED, supervisor.gave_up)
         raise SystemExit(1)
     except KeyboardInterrupt:
-        pass
+        reporter.ended(supervisor.names, telemetry.STOPPED)
     finally:
-        for q in queries:
+        for q in supervisor.running():
             try:
                 q.stop()
             except Exception:

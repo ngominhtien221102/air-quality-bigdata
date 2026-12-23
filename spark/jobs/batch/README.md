@@ -36,6 +36,7 @@ Các file dưới đây nằm trong `spark/jobs/batch/`.
 | `run.ps1` | Entry point PowerShell: demo, real scope, số core, repeat, compare, replay. |
 | `launch.py` | Kiểm tra hạ tầng, chuẩn bị bundle/code, chạy Spark và thu evidence. |
 | `pipeline.py` | Điều phối pipeline sandbox, kiểm tra AQ-WX, baseline, ES, replay và benchmark. |
+| `publish_production.py`, `production.py` | Lập kế hoạch và publish production (mục 4). |
 | `bundle.py` | Đóng gói raw theo scope, manifest, checksum và routing. |
 | `job.py` | Chuẩn hóa AQ, reject, dedup, tổng hợp sensor và ghi Parquet. |
 | `weather_core.py` | Logic chuẩn hóa và kiểm tra dữ liệu thời tiết. |
@@ -67,7 +68,29 @@ Các file dưới đây nằm trong `spark/jobs/batch/`.
 | `inventory.py` | Kiểm kê read-only dữ liệu HDFS/local. |
 | `scopes/month.json`, `scopes/quarter.json`, `scopes/available.json` | Cấu hình phạm vi thử nghiệm. |
 
-## 4. Chạy demo và benchmark
+## 4. Publish production
+
+Cần dữ liệu trong `data/` và đã chạy `python ingestion/upload_to_hdfs.py`.
+
+```powershell
+python spark/jobs/batch/publish_production.py                       # chỉ xem kế hoạch, không đổi gì
+python spark/jobs/batch/publish_production.py --confirm-complete    # publish
+```
+
+| Bước | Đích | Kiểm tra trước khi thay bản cũ |
+|---|---|---|
+| AQ | `/data/parquet/aq` | Đủ hai nguồn, khóa duy nhất, số dòng không giảm |
+| Weather | `/data/parquet/wx` | Đủ giờ cho mọi trạm; tháng chưa đủ thì bỏ qua |
+| Baseline | `/data/parquet/baseline` (Speed đọc) | Số mẫu từng trạm, từng giờ khớp với số đếm độc lập từ `data/` |
+| Hourly | alias `aqi_batch_hourly` (Kibana đọc) | Đủ document, rồi mới chuyển alias |
+
+- `--periods 2024-12` chỉ publish tháng đó. `--cores 1` để chạy cùng Speed Layer trên Worker 2 cores (đặt `SPEED_CORES=1`).
+- Tháng thiếu hẳn một nguồn sẽ bị chặn. Chỉ thêm `--allow-missing-source` khi nguồn đó thật sự không có dữ liệu.
+- Lỗi giữa chừng: sửa rồi chạy lại. Phần đã publish vẫn dùng được. Log Spark ở `data/batch-logs/`.
+- **Rollback:** bản Parquet cũ nằm ở `/data/batch/backup/`, `/data/batch/wx/backup/`, `/data/batch/baseline/backup/`. Elasticsearch giữ lại một phiên bản trước; đổi alias `aqi_batch_hourly` về phiên bản đó.
+- Lệnh này không ghi PostgreSQL. Nạp baseline vào PostgreSQL: xem [baseline](../../../docs/batch/baseline.md).
+
+## 5. Chạy demo và benchmark
 
 Chạy từ thư mục gốc repo trên PowerShell. Cần Python, Docker CLI và các service HDFS, Spark, Elasticsearch đang hoạt động theo cấu hình chung. Spark cần còn đủ core; real scope cần dữ liệu local tương ứng. Không cần cài PySpark trên Windows.
 
@@ -92,7 +115,7 @@ python -m unittest discover -s tests/batch -p 'test_*.py' -v
 
 Evidence của integrated runner nằm tại `data/batch-runs/<run-id>/`: `manifest.json`, `results.json`, `status.json`, `stdout.log`, `stderr.log` và export baseline nếu chạy thành công. Dữ liệu và log runtime không cần commit lên Git.
 
-## 5. Kết quả hiện tại (19/12/2026)
+## 6. Kết quả hiện tại (19/12/2026)
 
 | Sandbox scenario | AQ rows | WX rows | AQ-WX coverage | Baseline eligible | ES documents |
 |---|---:|---:|---:|---:|---:|
@@ -102,7 +125,7 @@ Evidence của integrated runner nằm tại `data/batch-runs/<run-id>/`: `manif
 
 Các lần chạy thành công kiểm tra schema, khóa, coverage, publication và ES readback; replay được kiểm tra trong các run có bật tùy chọn tương ứng. Quarter benchmark (2 core, 2 lần/mode) ghi nhận trung bình legacy khoảng 22.46 s và routed 14.61 s, giảm khoảng 35% trong phép đo sơ bộ. Kết quả có thể chịu ảnh hưởng warm-up/cache và khác biệt instrumentation; chưa phải kết luận scalability hay mức tăng tốc production.
 
-## 6. Tài liệu và evidence chi tiết
+## 7. Tài liệu và evidence chi tiết
 
 - [Kiến trúc và khôi phục](../../../docs/batch/architecture.md)
 - [Giả định và giới hạn](../../../docs/batch/assumptions.md)
@@ -115,9 +138,9 @@ Các lần chạy thành công kiểm tra schema, khóa, coverage, publication v
 - [Inventory](../../../docs/batch/inventory.json)
 - [Schema contract](../../../docs/SCHEMA_CONTRACT.md)
 
-## 7. Next steps
+## 8. Next steps
 
 - Integrated test đa nguồn OpenAQ + Open-Meteo và mở rộng scope; kết quả integrated hiện tại chưa chứng minh trường hợp này.
 - Benchmark công bằng hơn, tăng workload và số lần lặp, đo input I/O và execution plan.
 - Phối hợp Speed/Serving Layer kiểm tra contract, refresh baseline và dashboard end-to-end.
-- Chỉ publish production sau khi scope, quyền truy cập và quy trình rollback được phê duyệt độc lập. Không có transaction chung giữa HDFS, PostgreSQL và Elasticsearch.
+- Production: chỉ dùng `--confirm-complete` sau khi scope, quyền truy cập và quy trình rollback được phê duyệt độc lập. Không có transaction chung giữa HDFS, PostgreSQL và Elasticsearch.

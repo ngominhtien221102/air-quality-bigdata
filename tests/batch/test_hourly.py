@@ -19,7 +19,7 @@ class HourlyTests(unittest.TestCase):
         self.assertEqual(set(doc), set(es.FIELDS))
         self.assertEqual(doc["location"], {"lat":21., "lon":105.})
         self.assertIsNone(doc["pm10"])
-        self.assertEqual(doc["aqi"], 50)
+        self.assertEqual(doc["aqi"], 56)
         self.assertEqual(serialize(row), (key, doc))
         self.assertNotEqual(serialize(dict(row, station_id="OAQ-7441"))[0], key)
         self.assertNotEqual(serialize(dict(row, hour_ts="2024-02-01T00:00:00Z"))[0], key)
@@ -31,6 +31,43 @@ class HourlyTests(unittest.TestCase):
             es.send_batch(es.Sandbox().name, [("x", {})]*501)
         with self.assertRaises(RuntimeError):
             es.Sandbox().publish([])
+
+    def test_production_alias(self):
+        index = es.Production()
+        self.assertRegex(index.name, "^" + es.VERSION + "$")
+        old = "aqi_batch_hourly_v20240101000000_0123abcd"
+        older = "aqi_batch_hourly_v20230101000000_0123abcd"
+        index._owner = "me"
+
+        def elasticsearch(count):
+            calls = []
+
+            def request(method, path, body=None):
+                calls.append((method, path, body))
+                if path == "/_alias/aqi_batch_hourly":
+                    return {old: {}}
+                if path == "/_aliases":
+                    return {"acknowledged": True}
+                if path == "/aqi_batch_hourly_v*/_settings":
+                    return {index.name: {}, old: {}, older: {}, "aqi_batch_hourly_vault": {}}
+                if path.endswith("/_settings"):
+                    return {index.name: {"settings": {"index": {"uuid": "me"}}}}
+                if path.endswith("/_count"):
+                    return {"count": 5 if old in path else count}
+            return calls, request
+
+        for count, message in ((3, "expected 4"), (4, "current one 5")):
+            calls, request = elasticsearch(count)
+            with patch.object(es, "request", side_effect=request), self.assertRaisesRegex(RuntimeError, message):
+                index.activate(4)
+            self.assertTrue(all(method == "GET" for method, _, _ in calls))
+        calls, request = elasticsearch(6)
+        with patch.object(es, "request", side_effect=request), patch("builtins.print"):
+            index.activate(6)
+        self.assertEqual([c for c in calls if c[0] != "GET"], [
+            ("POST", "/_aliases", {"actions": [{"remove": {"index": old, "alias": es.ALIAS}},
+                                               {"add": {"index": index.name, "alias": es.ALIAS}}]}),
+            ("DELETE", "/" + older, None)])
 
     def test_partial_bulk(self):
         name = es.Sandbox().name

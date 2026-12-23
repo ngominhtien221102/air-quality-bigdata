@@ -158,7 +158,7 @@ baseline-4a9d4cb2-6da8-402f-b79f-cc4e5e4d661f
 
 ## Nợ kỹ thuật Phase 5 – PostgreSQL, TLS và Speed
 
-Hợp đồng mục 5 ghi Aiven Cloud, còn quy trình bàn giao đề cập Railway. Cần xác nhận đích với nhóm trước bất kỳ kết nối chia sẻ nào.
+PostgreSQL chung hiện ở Railway (theo `PG_HOST` trong `.env`). Cần xác nhận đích với nhóm trước bất kỳ kết nối chia sẻ nào.
 
 Preflight hiện đọc timestamp có 0–6 chữ số thập phân bằng strptime, giữ offset UTC và tương thích Python 3.10. Cả hai chế độ psql truyền ON_ERROR_STOP=1. [Kết quả hồi quy](hourly-evidence.md) gồm kiểm thử bằng mock, chưa xác minh kết nối chung.
 

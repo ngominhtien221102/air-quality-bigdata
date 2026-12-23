@@ -1,0 +1,18 @@
+receivers:
+  postgresql:
+    endpoint: ${env:PG_HOST}:${env:PG_PORT}
+    username: ${env:PG_USER}
+    password: ${env:PG_PASSWORD}
+    databases: ["${env:PG_DB}"]
+    connect_database: ${env:PG_DB}
+    collection_interval: 300s
+    tls:
+      insecure: false
+      insecure_skip_verify: true
+
+service:
+  pipelines:
+    metrics/postgres:
+      receivers: [postgresql]
+      processors: [memory_limiter]
+      exporters: [elasticsearch]

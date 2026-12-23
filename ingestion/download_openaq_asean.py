@@ -7,9 +7,15 @@ Examples:
 
     # Full ASEAN multi-year batch (2022-2024)
     python ingestion/download_openaq_asean.py --years 2022,2023,2024 --months 1,2,3,4,5,6,7,8,9,10,11,12
+
+    python ingestion/download_openaq_asean.py --verify
 """
 
 import argparse
+import csv
+import gzip
+import io
+import math
 import os
 import re
 import sys
@@ -58,6 +64,30 @@ def download_one(item: tuple, out_root: Path) -> tuple:
     return dest, True
 
 
+def verify(locations: dict, year: int, workers: int) -> int:
+    def check(item: tuple) -> tuple:
+        loc_id, meta = item
+        prefix = f"records/csv.gz/locationid={loc_id}/year={year}/"
+        keys = re.findall(r"<Key>([^<]+)</Key>", http_get(f"{BUCKET}/?list-type=2&prefix={prefix}").decode("utf-8"))
+        if not keys:
+            return loc_id, f"no files in {year}"
+        rows = list(csv.DictReader(io.StringIO(gzip.decompress(http_get(f"{BUCKET}/{keys[-1]}")).decode("utf-8"))))
+        lat, lon = float(rows[0]["lat"]), float(rows[0]["lon"])
+        km = math.hypot(lat - meta["lat"], (lon - meta["lon"]) * math.cos(math.radians(lat))) * 111.2
+        if km > 1:
+            return loc_id, f"is {rows[0]['location']} at {lat}, {lon}: {km:.0f} km from the catalogue"
+        if not any(r["parameter"] == "pm25" for r in rows):
+            return loc_id, "has no pm25"
+        return loc_id, ""
+
+    problems = 0
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for loc_id, problem in ex.map(check, locations.items()):
+            problems += bool(problem)
+            print(f"  [{'WRONG' if problem else 'OK'}] {loc_id} {locations[loc_id]['station_name']} {problem}")
+    return problems
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download OpenAQ S3 archive CSV.gz for ASEAN")
     parser.add_argument("--countries", default="VN,TH,ID,SG,LA,PH", help="Comma-separated country codes")
@@ -66,7 +96,10 @@ def main() -> None:
     parser.add_argument("--max-files", type=int, default=0, help="Limit total files (0 = unlimited)")
     parser.add_argument("--workers", type=int, default=8, help="Parallel download threads")
     parser.add_argument("--out-dir", default=str(ROOT / "data" / "openaq" / "raw"), help="Output directory")
+    parser.add_argument("--verify", action="store_true", help="Check the catalogue against the archive, download nothing")
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     countries = {c.strip().upper() for c in args.countries.split(",") if c.strip()}
     years = [int(y.strip()) for y in args.years.split(",") if y.strip()]
@@ -74,6 +107,8 @@ def main() -> None:
     out_root = Path(args.out_dir)
 
     selected = {lid: meta for lid, meta in OPENAQ_ASEAN_LOCATIONS.items() if meta["country"] in countries}
+    if args.verify:
+        sys.exit(1 if verify(selected, years[0], args.workers) else 0)
     print(f"Listing OpenAQ S3 archive: {len(selected)} locations | countries={sorted(countries)} | years={years} | months={months}")
 
     tasks = [(lid, meta["country"], y, m) for lid, meta in selected.items() for y in years for m in months]

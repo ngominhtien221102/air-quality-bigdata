@@ -9,6 +9,7 @@ import base64
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -47,7 +48,20 @@ def es_request(method: str, path: str, payload=None, allow_404: bool = False):
         sys.exit(1)
 
 
+def wait_until_ready(url, seconds=300):
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": AUTH_HEADER}), timeout=15):
+                return
+        except OSError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(3)
+
+
 def main():
+    wait_until_ready(f"{ES_URL}/_cluster/health?wait_for_status=yellow&timeout=10s")
     print("1. Configuring kibana_system password in Elasticsearch...")
     es_request(
         "POST",

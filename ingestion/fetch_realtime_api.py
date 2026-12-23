@@ -40,6 +40,7 @@ from ingestion.normalizer import (  # noqa: E402
     pm25_to_us_epa_aqi,
 )
 from ingestion.stations_catalog import ASEAN_BENCHMARK_CITIES, VIETNAM_CITIES  # noqa: E402
+from spark.jobs.otel_lite import Telemetry
 
 AQ_CURRENT_BASE = "https://air-quality-api.open-meteo.com/v1/air-quality"
 WX_CURRENT_BASE = "https://api.open-meteo.com/v1/forecast"
@@ -313,6 +314,10 @@ def run_cycle(stations: list, producer, waqi_token: str, dry_run: bool, record_s
         f"[{now_lbl}] Realtime cycle done: raw.aq={counts['raw.aq']}, raw.wx={counts['raw.wx']}, "
         f"skipped_unchanged={skipped}, failures={failures}" + (" (dry-run)" if dry_run else "")
     )
+    if not dry_run:
+        telemetry = Telemetry("live-fetcher")
+        telemetry.metrics([("aq.fetch.delivered", n, {"topic": topic}) for topic, n in counts.items()]
+                          + [("aq.fetch.unchanged", skipped, {}), ("aq.fetch.failures", failures, {})])
     return failures
 
 

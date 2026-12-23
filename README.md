@@ -23,7 +23,7 @@ air-quality-infra/
 │   ├── fetch_realtime_api.py   # Gọi API thời gian thực (Open-Meteo + WAQI) -> Kafka raw.aq/raw.wx
 │   └── iot_simulator.py        # Giả lập cảm biến IoT replay vào Kafka raw.aq (+ inject sự cố)
 ├── sql/
-│   └── init_tables.sql    # Script khởi tạo 4 bảng PostgreSQL (Aiven Cloud)
+│   └── init_tables.sql    # Script khởi tạo 4 bảng PostgreSQL (cloud dùng chung)
 ├── scripts/
 │   ├── es_init.py         # Khởi tạo Basic Auth + 3 ES Index Templates (geo_point, replicas=0)
 │   ├── init_pg.py         # Khởi tạo / migrate 4 bảng PostgreSQL an toàn từ .env
@@ -31,6 +31,8 @@ air-quality-infra/
 ├── spark/jobs/            # Đặt các file .py PySpark (mount read-only vào /opt/spark-jobs)
 │   ├── es_sink.py         # Module ghi chung Spark -> ES _bulk HTTP (batching + retry)
 │   └── smoke_test.py      # Smoke test hạ tầng cô lập theo run_id
+├── kibana/                # Dashboard "Chất lượng không khí" (tự nhập khi bật Kibana)
+├── monitoring/, backup/   # Giám sát và sao lưu, xem docs/OPERATIONS.md
 ├── notebooks/             # Đặt notebook EDA / MLlib (mount vào JupyterLab)
 └── data/                  # Đặt dữ liệu mẫu cục bộ (mount vào /opt/data)
 ```
@@ -56,7 +58,7 @@ python scripts/init_pg.py
 docker compose --profile all up -d --force-recreate es-init kafka-init spark-ivy-init
 ```
 
-* Profile `all` gồm **11 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`) — **không bao gồm** `yarn` và `jupyter`.
+* Profile `all` gồm **12 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`, `kibana-init`) — **không bao gồm** `yarn`, `jupyter` và `speed-layer` (bật riêng: `docker compose up -d speed-layer`).
 * Mọi cổng mở ra máy Host đều chỉ lắng nghe trên **`127.0.0.1`** (an toàn khi chạy demo trên mạng công cộng).
 * Đường chạy đã kiểm chứng chính thức: **Windows 10/11 + Docker Desktop (WSL2) + PowerShell**.
 
@@ -118,10 +120,10 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 | **HDFS** | Chỉ dùng Web UI `http://127.0.0.1:9870` *(đọc/ghi file chạy trong container)* | `hdfs://namenode:9000` |
 | **Spark Master** | Chỉ dùng Web UI `http://127.0.0.1:8080` *(submit job qua `docker exec aq-spark-master`)* | `spark://spark-master:7077` |
 | **Elasticsearch** | `http://127.0.0.1:9200` (Basic Auth: `elastic:changeme`) | `http://elasticsearch:9200` (Basic Auth: `elastic:changeme`) |
-| **PostgreSQL (Aiven Cloud)** | Đọc từ `.env` (`PG_URI`, có `?sslmode=require`) | Đọc biến môi trường `PG_JDBC_URL`, `PG_USER`, `PG_PASSWORD` đã gắn sẵn trong Spark & Jupyter |
+| **PostgreSQL (cloud, hiện ở Railway)** | Đọc từ `.env` (`PG_URI`, có `?sslmode=require`) | Đọc biến môi trường `PG_JDBC_URL`, `PG_USER`, `PG_PASSWORD` đã gắn sẵn trong Spark & Jupyter |
 
-> **Lưu ý khi dùng Spark đọc/ghi PostgreSQL (Aiven Cloud):**
-> * Aiven bắt buộc kết nối SSL (`sslmode=require`, đã gắn sẵn trong `PG_JDBC_URL`).
+> **Lưu ý khi dùng Spark đọc/ghi PostgreSQL:**
+> * Kết nối qua Internet nên luôn dùng SSL (`sslmode=require`, đã gắn sẵn trong `PG_JDBC_URL`).
 > * Khi chạy `spark-submit`, truyền thêm driver JDBC của PostgreSQL:
 >   ```powershell
 >   docker exec -it aq-spark-master /opt/spark/bin/spark-submit `
@@ -129,7 +131,7 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 >     --packages org.postgresql:postgresql:42.7.4 `
 >     /opt/spark-jobs/your_job.py
 >   ```
-> * **Bảo mật:** Không bao giờ commit file `.env` lên Git (đã được chặn trong `.gitignore`); gửi riêng mật khẩu Aiven cho thành viên qua nhóm chat nội bộ.
+> * **Bảo mật:** Không bao giờ commit file `.env` lên Git (đã được chặn trong `.gitignore`); gửi riêng mật khẩu PostgreSQL cho thành viên qua nhóm chat nội bộ.
 
 ---
 
@@ -163,8 +165,15 @@ python ingestion/fetch_openmeteo_asean.py --start 2024-01-01 --end 2024-12-31 --
 # 3. Kéo CSV.gz lịch sử cụm ASEAN từ OpenAQ S3 Archive (không cần AWS key)
 python ingestion/download_openaq_asean.py --years 2023,2024 --months 1,2,3,4,5,6,7,8,9,10,11,12
 
-# 4. Đẩy dữ liệu đã tải từ data/ lên HDFS (/data/raw/)
+# 4. Đẩy dữ liệu đã tải từ data/ lên HDFS (/data/raw/), gồm cả OpenAQ (chỉ gửi file mới)
 python ingestion/upload_to_hdfs.py
+
+# 4b. Batch: xem kế hoạch, rồi publish Parquet, baseline (cho Speed) và aqi_batch_hourly (cho Kibana)
+python spark/jobs/batch/publish_production.py
+python spark/jobs/batch/publish_production.py --confirm-complete
+
+# 4c. Bật Speed Layer chạy nền, tự khởi động lại khi lỗi
+docker compose up -d speed-layer
 
 # 5. Kéo API thời gian thực (Open-Meteo AQ/Weather + WAQI nếu có token) -> Kafka raw.aq & raw.wx
 python ingestion/fetch_realtime_api.py --scope vn --once --record-state
@@ -174,7 +183,7 @@ python ingestion/iot_simulator.py --rate 20 --max-events 200 --inject-spike --in
 ```
 
 **Lưu ý khi chạy song song Batch và Speed trên cùng Spark Worker (4 cores / 3 GiB):**
-Luôn giới hạn `--total-executor-cores 2 --executor-memory 1g` cho mỗi job để Speed job không chiếm hết core của Batch job.
+Luôn giới hạn `--total-executor-cores 2 --executor-memory 1g` cho mỗi job để Speed job không chiếm hết core của Batch job. Nếu Worker chỉ có 2 cores, đặt `SPEED_CORES=1` trong `.env` và chạy Batch với `--cores 1`.
 * Connector chuẩn cho Spark `3.5.3` (Scala `2.12`):
   `--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3,org.postgresql:postgresql:42.7.4`
   *(Volume `spark_ivy_cache:/opt/spark-ivy` đã được `spark-ivy-init` cấp quyền UID `185` và cấu hình sẵn trong `config/spark-defaults.conf`, nên lần chạy thứ 2 trở đi sẽ dùng lại JAR từ cache mà không cần tải lại).*
@@ -208,3 +217,20 @@ docker exec -it aq-namenode hdfs dfs -put -f /opt/data/openmeteo/aq/*.jsonl /dat
    ```
    Sau đó mở PowerShell chạy `wsl --shutdown` và mở lại Docker Desktop.
 2. Khi demo Dashboard Kibana trên tập dữ liệu lớn, sửa trong `.env`: `ES_HEAP_SIZE=1g` rồi khởi động lại profile `serving` (`docker compose --profile serving up -d`) để Elasticsearch chạy mượt hơn.
+
+---
+
+## 7. Dashboard Kibana
+
+Mở http://localhost:5601, vào **Dashboards**, chọn **Chất lượng không khí**: bản đồ trạm theo mức AQI, PM2.5 realtime, so sánh hiện tại với lịch sử theo giờ, heatmap Giờ x Thứ, lịch sử theo quốc gia và cảnh báo. Lọc theo quốc gia, thành phố, dữ liệu giả lập ở đầu trang; mặc định chỉ hiện dữ liệu thật (`false`), khi demo simulator thì bỏ lọc hoặc chọn `true`. Khoảng thời gian chỉ áp dụng cho dữ liệu realtime và cảnh báo; các biểu đồ lịch sử luôn dùng toàn bộ dữ liệu Batch.
+
+Dashboard tự nhập khi bật Kibana lần đầu và không ghi đè phần nhóm đã sửa. Muốn lấy lại bản trong Git:
+```powershell
+docker compose run --rm -e KIBANA_OVERWRITE=1 kibana-init
+```
+
+---
+
+## 8. Giám sát (OpenTelemetry) và sao lưu
+
+Xem [docs/OPERATIONS.md](docs/OPERATIONS.md): bật giám sát, nhận cảnh báo qua Telegram/email, sao lưu hằng ngày và khôi phục dữ liệu.

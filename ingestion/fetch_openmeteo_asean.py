@@ -200,8 +200,7 @@ def main() -> None:
         use_archive_wx = True
     else:
         today = dt.date.today()
-        # Use 2024-12 window if system clock is ahead of real-world archive, or past N days
-        ref_end = min(today - dt.timedelta(days=2), dt.date(2025, 12, 31))
+        ref_end = today - dt.timedelta(days=2)
         end_date = ref_end.isoformat()
         start_date = (ref_end - dt.timedelta(days=max(1, args.days - 1))).isoformat()
         use_archive_wx = True

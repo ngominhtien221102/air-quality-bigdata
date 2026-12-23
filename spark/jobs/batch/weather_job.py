@@ -1,4 +1,4 @@
-"""Historical weather publication. Only isolated HDFS sandboxes are addressable."""
+"""Historical weather publication, in an isolated HDFS sandbox or (confirmed) to the shared /data/parquet/wx."""
 import argparse
 import calendar
 from functools import reduce
@@ -8,7 +8,7 @@ from time import perf_counter
 import uuid
 
 from pyspark.sql import SparkSession, functions as F
-from job import rename
+from job import ROOT, rename, require_confirmation
 from weather_core import CATALOG, FIELDS, classify, consolidate
 
 KEY = ["station_id", "event_time"]
@@ -69,9 +69,13 @@ def validate(candidate, expected_types, expected_rows, stations, period, prior, 
             raise ValueError("reduced coverage")
 
 
-def run(spark, sandbox, country, period, stations, allow_shrink=False, routed=False, metrics=None):
+def run(spark, sandbox, country, period, stations, allow_shrink=False, routed=False, metrics=None,
+        confirm_complete=False, files="*.jsonl"):
     start = perf_counter()
-    base = sandbox_root(sandbox)
+    require_confirmation(sandbox, confirm_complete)
+    if routed and not sandbox:
+        raise ValueError("routed inputs are sandbox only")
+    base = sandbox_root(sandbox) if sandbox else ROOT
     if not re.fullmatch("[A-Z]{2}", country) or not re.fullmatch("[1-9][0-9]{3}-(0[1-9]|1[012])", period):
         raise ValueError("invalid partition")
     if not stations or any(CATALOG.get(s, {}).get("country") != country for s in stations):
@@ -87,7 +91,7 @@ def run(spark, sandbox, country, period, stations, allow_shrink=False, routed=Fa
     fs = path(target).getFileSystem(spark.sparkContext._jsc.hadoopConfiguration())
     print("run", run_id, target, "allow_shrink", allow_shrink, flush=True)
     raw = base + "/raw/openmeteo_wx" + (f"/{country}_{period}" if routed else "")
-    lines = spark.read.option("recursiveFileLookup", True).option("pathGlobFilter", "*.jsonl").text(raw)
+    lines = spark.read.option("recursiveFileLookup", True).option("pathGlobFilter", files).text(raw)
     parsed = lines.rdd.map(lambda r: classify(r.value, country, period)).persist()
     groups = (parsed.filter(lambda r: r[1] is not None).map(lambda r: (r[1], r))
               .groupByKey(2).map(consolidate).persist())
@@ -134,7 +138,8 @@ def run(spark, sandbox, country, period, stations, allow_shrink=False, routed=Fa
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sandbox", required=True)
+    parser.add_argument("--sandbox", help="omit to publish to /data/parquet/wx, with --confirm-complete")
+    parser.add_argument("--confirm-complete", action="store_true")
     parser.add_argument("--country", required=True)
     parser.add_argument("--period", required=True)
     parser.add_argument("--stations", nargs="+", required=True)
