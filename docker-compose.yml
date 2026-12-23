@@ -8,6 +8,7 @@
 #   kafka   : Kafka KRaft (khong can ZooKeeper) + auto-init topics + Kafka UI
 #   spark   : Spark 3.5.3 Standalone (1 Master + 1 Worker)
 #   jupyter : JupyterLab PySpark 3.5.3 (cho EDA va MLlib)
+#   speed   : Speed Layer chay nen, tu khoi dong lai (docker compose up -d speed-layer)
 #   serving : Elasticsearch 8.17 + auto-init Basic Auth + Kibana 8.17 (khong Logstash)
 #   all     : Full Lambda stack (hdfs + kafka + spark + serving), gon nhe cho demo
 # =============================================================================
@@ -290,7 +291,7 @@ services:
       - "127.0.0.1:8080:8080"   # Spark Master Web UI
       - "127.0.0.1:7077:7077"   # Spark Master RPC
       - "127.0.0.1:4040:4040"   # Spark Application UI (khi chay spark-submit trong container)
-    environment:
+    environment: &spark-env
       HOME: /tmp
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
       PG_HOST: ${PG_HOST:-}
@@ -301,7 +302,7 @@ services:
       PG_SSLMODE: ${PG_SSLMODE:-require}
       PG_URI: ${PG_URI:-}
       PG_JDBC_URL: ${PG_JDBC_URL:-}
-    volumes:
+    volumes: &spark-volumes
       - ./config/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
       - ./spark/jobs:/opt/spark-jobs:ro
       - ./tests:/opt/tests:ro
@@ -364,6 +365,57 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
+    networks:
+      - bigdata-net
+
+  # Speed Layer: raw.aq -> aqi_rt_5m + alerts. Tu khoi dong lai khi loi hoac khi Docker khoi dong lai.
+  #   Bat:  docker compose up -d speed-layer        Xem log:  docker compose logs -f speed-layer
+  #   Tat:  docker compose stop speed-layer
+  # Khong nam trong profile `all` vi giu 2 core cua Worker (Batch can Spark ranh).
+  speed-layer:
+    image: apache/spark:3.5.3-python3
+    container_name: aq-speed-layer
+    hostname: speed-layer
+    profiles: ["speed"]
+    restart: unless-stopped
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - spark://spark-master:7077
+      - --total-executor-cores
+      - "${SPEED_CORES:-2}"
+      - --executor-memory
+      - 1g
+      - --driver-memory
+      - ${SPEED_DRIVER_MEMORY:-1g}
+      - --conf
+      - spark.driver.host=speed-layer
+      - --conf
+      - spark.driver.bindAddress=0.0.0.0
+      - --conf
+      - spark.ui.showConsoleProgress=false
+      - --packages
+      - org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3,org.postgresql:postgresql:42.7.4
+      - /opt/spark-jobs/speed/speed_layer.py
+    environment:
+      <<: *spark-env
+      SPEED_PG: ${SPEED_PG:-0}
+      BASELINE_SOURCE: ${BASELINE_SOURCE:-parquet}
+      BASELINE_PATH: ${BASELINE_PATH:-hdfs://namenode:9000/data/parquet/baseline/}
+      SPEED_STARTING_OFFSETS: ${SPEED_STARTING_OFFSETS:-latest}
+      SPEED_COUNTRIES: ${SPEED_COUNTRIES:-VN}
+    volumes: *spark-volumes
+    depends_on:
+      spark-ivy-init:
+        condition: service_completed_successfully
+      spark-worker:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      es-init:
+        condition: service_completed_successfully
     networks:
       - bigdata-net
 
@@ -471,6 +523,24 @@ services:
       timeout: 5s
       retries: 15
       start_period: 45s
+    networks:
+      - bigdata-net
+
+  # Nhap dashboard "Chat luong khong khi" neu Kibana chua co (khong ghi de phan nhom da sua tren giao dien).
+  # Ghi de bang ban trong Git:  docker compose run --rm -e KIBANA_OVERWRITE=1 kibana-init
+  kibana-init:
+    image: python:3.12-alpine
+    container_name: aq-kibana-init
+    profiles: ["serving", "all"]
+    restart: "no"
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+    volumes:
+      - ./kibana:/kibana:ro
+    command: ["python3", "/kibana/import_dashboard.py"]
+    depends_on:
+      kibana:
+        condition: service_healthy
     networks:
       - bigdata-net
 

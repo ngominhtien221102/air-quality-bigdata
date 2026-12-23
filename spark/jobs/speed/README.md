@@ -51,15 +51,25 @@ Chạy từ thư mục gốc repo. Trước tiên bật các service cần thi�
 docker compose up -d namenode datanode kafka kafka-init spark-ivy-init spark-master spark-worker elasticsearch es-init
 ```
 
-Sau đó mở 3 terminal:
-
-**Terminal 1: chạy Speed Layer**
+**Chạy Speed Layer** (chạy nền, tự khởi động lại):
 
 ```bash
-spark/jobs/speed/run.sh
+docker compose up -d speed-layer
+docker compose logs -f speed-layer     # xem log
+docker compose stop speed-layer        # dừng
 ```
 
-**Terminal 2: gửi dữ liệu thật** (hỏi API của 20 trạm Việt Nam 15 phút một lần. Open-Meteo chỉ có số mới mỗi giờ, nên mỗi trạm vẫn có 1 bản tin/giờ, và số mới được gửi đi chậm nhất khoảng 15 phút sau khi có)
+| Sự cố | Speed xử lý |
+|---|---|
+| Elasticsearch tắt hoặc quá tải | Chờ và thử lại đến khi ES chạy lại. Tin mới nằm trong Kafka nên không mất |
+| Một query dừng vì Kafka hoặc HDFS lỗi | [supervisor.py](supervisor.py) chạy lại query từ checkpoint sau 5–60 giây |
+| Một query lỗi 8 lần liên tiếp, hoặc cả chương trình dừng | Docker khởi động lại container |
+
+Đang sửa code thì chạy trong terminal bằng `spark/jobs/speed/run.sh` (không tự khởi động lại; script từ chối nếu service trên đang chạy).
+
+Mở thêm 2 terminal để gửi dữ liệu:
+
+**Terminal 1: gửi dữ liệu thật** (hỏi API của 20 trạm Việt Nam 15 phút một lần. Open-Meteo chỉ có số mới mỗi giờ, nên mỗi trạm vẫn có 1 bản tin/giờ, và số mới được gửi đi chậm nhất khoảng 15 phút sau khi có)
 
 ```bash
 python ingestion/fetch_realtime_api.py --scope vn --interval 900
@@ -67,7 +77,7 @@ python ingestion/fetch_realtime_api.py --scope vn --interval 900
 
 > **Về 20 trạm:** danh sách nằm trong [ingestion/stations_catalog.py](../../../ingestion/stations_catalog.py), chia Bắc 7, Trung 6, Nam 7, có đủ các thành phố đề yêu cầu (Hà Nội, Hải Phòng, Bắc Ninh, Đà Nẵng, Huế, TP.HCM, Bình Dương, Cần Thơ).
 
-**Terminal 3: gửi dữ liệu giả lập** (50 tin/giây, chạy liên tục, có cài sẵn tin ô nhiễm tăng vọt và tin cảm biến lỗi)
+**Terminal 2: gửi dữ liệu giả lập** (50 tin/giây, chạy liên tục, có cài sẵn tin ô nhiễm tăng vọt và tin cảm biến lỗi)
 
 ```bash
 python ingestion/iot_simulator.py --rate 50 --max-events 0 --inject-spike --inject-fault
@@ -77,7 +87,7 @@ python ingestion/iot_simulator.py --rate 50 --max-events 0 --inject-spike --inje
 |---|---|
 | `--rate 50` | Gửi 50 bản tin/giây (thực tế hơi ít hơn một chút vì mỗi lần gửi tốn thời gian) |
 | `--max-events 0` | Chạy mãi, đến khi bấm Ctrl+C |
-| `--inject-spike` | Cứ bản tin thứ 25 thì thay bằng tin ô nhiễm: trạm `VN-HN-001`, PM2.5 = 245 (AQI 295) |
+| `--inject-spike` | Cứ bản tin thứ 25 thì thay bằng tin ô nhiễm: trạm `VN-HN-001`, PM2.5 = 245 (AQI 340) |
 | `--inject-fault` | Cứ bản tin thứ 40 thì thay bằng tin lỗi: trạm `VN-DN-001`, PM2.5 = −5 |
 
 Các bản tin còn lại là dữ liệu cũ bắn lại: simulator lấy số đo Open-Meteo đã tải về (`data/openmeteo/aq`), đổi giờ thành giờ hiện tại rồi gửi đi, gắn `is_simulated = true`.
@@ -91,14 +101,14 @@ Các bản tin còn lại là dữ liệu cũ bắn lại: simulator lấy số 
 > Lưu ý: simulator phát lần lượt từng trạm (~43 giây/trạm, hết 20 trạm sau ~14 phút thì lặp lại), nên mỗi cửa sổ có dữ liệu của khoảng 7 trạm thôi.
 
 Baseline mặc định đọc bản Batch publish tại `hdfs://namenode:9000/data/parquet/baseline/` (Speed chỉ đọc, tải lại mỗi 10 phút).
-Khi Batch chưa publish, Speed vẫn chạy và chỉ bỏ qua `ZSCORE_SPIKE`. Có thể trỏ tạm sang bản khác bằng `BASELINE_PATH=... spark/jobs/speed/run.sh`.
-Nếu Batch đã nạp baseline vào PostgreSQL (bảng `station_baseline`), chạy `BASELINE_SOURCE=jdbc spark/jobs/speed/run.sh` để đọc từ đó.
+Khi Batch chưa publish, Speed vẫn chạy và chỉ bỏ qua `ZSCORE_SPIKE`. Có thể trỏ tạm sang bản khác bằng cách đặt `BASELINE_PATH=...` trong `.env`.
+Nếu Batch đã nạp baseline vào PostgreSQL (bảng `station_baseline`), đặt `BASELINE_SOURCE=jdbc` trong `.env` để đọc từ đó.
 
 Các cột baseline Speed cần từ Batch: xem mục 6.1.
 
 ## 4. Đầu ra cho dashboard
 
-**Tách dữ liệu thật và demo:** lọc theo `is_simulated`. Giá trị `false` là dữ liệu thật lấy từ API (`fetch_realtime_api.py`, Terminal 2), `true` là dữ liệu của simulator.
+**Tách dữ liệu thật và demo:** lọc theo `is_simulated`. Giá trị `false` là dữ liệu thật lấy từ API (`fetch_realtime_api.py`, Terminal 1), `true` là dữ liệu của simulator.
 
 **Đuôi `_SIM` trong id** (Speed tự thêm, đề không yêu cầu): Do dữ liệu thật và giả có thể trùng trạm, trùng cửa sổ (ví dụ cả hai cùng có Hà Nội 13:00–13:05), nên nếu dùng chung công thức id của đề thì bản ghi sau sẽ ghi đè bản ghi trước trên ES. Vì vậy mọi cửa sổ và cảnh báo của dữ liệu giả đều thêm `_SIM` ở cuối id, còn dữ liệu thật giữ nguyên:
 
@@ -148,7 +158,7 @@ Mỗi cửa sổ 5 phút của một trạm được kiểm tra với cả 3 lu�
 
 | Luật (`alert_type`) | Ý nghĩa | Bật khi | Ví dụ | `severity` |
 |---|---|---|---|---|
-| `THRESHOLD_EXCEEDED` | Không khí có hại, so với ngưỡng cố định chung cho mọi trạm | AQI ≥ 151 **hoặc** PM2.5 trung bình ≥ 55.5 µg/m³ | PM2.5 = 82.4 → AQI 165 | Theo AQI: ≤ 200 MEDIUM, 201–300 HIGH, > 300 CRITICAL |
+| `THRESHOLD_EXCEEDED` | Không khí có hại, so với ngưỡng cố định chung cho mọi trạm | AQI ≥ 151 **hoặc** PM2.5 trung bình ≥ 55.5 µg/m³ | PM2.5 = 82.4 → AQI 170 | Theo AQI: ≤ 200 MEDIUM, 201–300 HIGH, > 300 CRITICAL |
 | `ZSCORE_SPIKE` | Tăng đột biến so với mức bình thường của chính trạm đó ở giờ đó (baseline Batch) | z = (PM2.5 − `baseline_mean`) / `baseline_std` > 3.<br>Chỉ xét khi baseline có ≥ 30 mẫu và `baseline_std` ≥ 1; nếu không thì bỏ qua luật này | Trạm thường 10 ± 3, nay 45 → z ≈ 11.7 | z ≥ 6 HIGH, còn lại MEDIUM; không thấp hơn mức theo AQI |
 | `SENSOR_FAULT` | Nghi cảm biến hỏng | **Đo sai**: PM2.5 < 0 hoặc > 1000 (tin này không được tính vào trung bình cửa sổ).<br>**Kẹt số**: ≥ 5 bản tin trong cửa sổ cùng một giá trị PM2.5, và giá trị < 55.5 (cao hơn thì 2 luật trên báo) | PM2.5 = −5; hoặc 8 bản tin đều 20.0 | Luôn MEDIUM |
 
@@ -157,12 +167,12 @@ Các ngưỡng là hằng số đặt ở đầu [rules.py](rules.py), nguồn g
 | Ngưỡng | Giá trị | Nguồn |
 |---|---|---|
 | Ngưỡng AQI / PM2.5 | AQI 151, PM2.5 55.5 µg/m³ | Chuẩn US EPA: AQI 151 là bắt đầu mức `UNHEALTHY`, ứng với PM2.5 55.5 |
-| Bảng quy đổi PM2.5 → AQI | 0–12.0 → 0–50, …, 250.5–500.4 → 301–500 | Chuẩn US EPA, giống hệt `ingestion/normalizer.py` |
+| Bảng quy đổi PM2.5 → AQI | 0–9.0 → 0–50, …, 225.5–325.4 → 301–500 | Chuẩn US EPA từ 06/05/2024, giống hệt `ingestion/normalizer.py` |
 | Z-score | > 3 | Đề (`SCHEMA_CONTRACT.md`) |
 | Baseline đủ tin cậy | ≥ 30 mẫu, std ≥ 1 | Đề |
 | PM2.5 hợp lệ | 0–1000 µg/m³ | Đề |
 | Kẹt số | ≥ 5 bản tin, giá trị < 55.5 | Speed tự chọn (đề chỉ ghi "liên tục qua nhiều bản ghi"), cần nhóm xác nhận |
-| Mức `severity` | AQI > 200 HIGH, > 300 CRITICAL; z ≥ 6 HIGH | Speed tự chọn (đề chỉ có ví dụ AQI 248 → HIGH) |
+| Mức `severity` | AQI > 200 HIGH, > 300 CRITICAL; z ≥ 6 HIGH | Speed tự chọn (đề chỉ có ví dụ AQI 273 → HIGH) |
 
 Các trường: `alert_id`, `station_id`, `country`, `city`, `location`, `window_start`, `window_end`, `detected_at`, `alert_type`, `severity`, `metric`, `observed_value`, `baseline_mean`, `baseline_std`, `z_score`, `aqi`, `is_simulated`, `message` (tiếng Việt, hiển thị được ngay).
 
@@ -196,7 +206,7 @@ docker exec aq-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server
 
 ### 6.1. Speed cần gì từ Batch
 
-Batch tính sẵn bảng baseline (HDFS `/data/parquet/baseline/` hoặc PostgreSQL `station_baseline`). Hiện Batch chưa publish nên Speed đang chạy tạm bằng baseline dev. Khi có bảng thật, Speed cần đủ 5 cột sau (cả 5 nằm chung 1 bảng):
+Batch tính sẵn bảng baseline (HDFS `/data/parquet/baseline/` hoặc PostgreSQL `station_baseline`). Lệnh publish: `python spark/jobs/batch/publish_production.py --confirm-complete`. Speed cần đủ 5 cột sau (cả 5 nằm chung 1 bảng):
 
 | Cột Batch | Speed dùng để |
 |---|---|
@@ -209,7 +219,7 @@ Batch tính sẵn bảng baseline (HDFS `/data/parquet/baseline/` hoặc Postgre
 
 ### 6.2. Cho người dựng Kibana
 
-Dữ liệu trên ES đã sẵn sàng cho Kibana.
+Dashboard dựng sẵn "Chất lượng không khí" đã dùng dữ liệu này (xem README gốc, mục 7). Muốn tự dựng thêm:
 
 1. Bật Kibana: `docker compose up -d kibana`, rồi vào http://localhost:5601 (đăng nhập `elastic` / `changeme`).
 2. Tạo 2 data view:

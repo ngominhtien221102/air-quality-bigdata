@@ -5,30 +5,66 @@
 - PostgreSQL: JDBC through the JVM (Spark JDBC cannot upsert) with INSERT ... ON CONFLICT DO UPDATE.
 """
 import base64
+import http.client
 import json
+import time
 import urllib.error
 import urllib.request
-from typing import Dict, Iterable, List, Optional
+from typing import Callable, Dict, Iterable, List, Optional
 
-from es_sink import _send_bulk_batch
+from es_sink import _RETRYABLE_HTTP, EsUnavailable, _send_bulk_batch
+
+LOGIN_GRACE_SEC = 120  # Elasticsearch can refuse valid logins for a moment while it starts
+
+
+def temporary(exc: Exception, waited: float) -> bool:
+    """True if Elasticsearch is only unreachable or starting, so waiting helps. Bad data or a bad mapping is not."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in _RETRYABLE_HTTP or (exc.code == 401 and waited < LOGIN_GRACE_SEC)
+    if isinstance(exc, RuntimeError) and "HTTP 401" in str(exc):
+        return waited < LOGIN_GRACE_SEC
+    return isinstance(exc, (EsUnavailable, OSError, http.client.HTTPException))
 
 
 class EsClient:
-    def __init__(self, url: str, password: str, user: str = "elastic"):
+    """Waits while Elasticsearch is down. The micro-batch stays open meanwhile and new messages stay in Kafka,
+    so nothing is lost and the streaming query does not die. `on_wait(seconds, error)` is called on each retry."""
+
+    def __init__(self, url: str, password: str, user: str = "elastic",
+                 on_wait: Optional[Callable[[float, Exception], None]] = None, max_pause: float = 30.0):
         self.url = url.rstrip("/")
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
+        self.on_wait = on_wait or (lambda waited, exc: None)
+        self.max_pause = max_pause
+
+    def patiently(self, call: Callable):
+        started, pause = time.monotonic(), 1.0
+        while True:
+            try:
+                return call()
+            except Exception as exc:
+                waited = time.monotonic() - started
+                if not temporary(exc, waited):
+                    raise
+                self.on_wait(waited, exc)
+            time.sleep(pause)
+            pause = min(pause * 2, self.max_pause)
 
     def bulk(self, index: str, docs: List[dict], id_field: str, batch_size: int = 500) -> int:
         pairs = [(d[id_field], d) for d in docs]
         for i in range(0, len(pairs), batch_size):
-            _send_bulk_batch(pairs[i:i + batch_size], index, self.url, self.auth)
+            self.patiently(lambda: _send_bulk_batch(pairs[i:i + batch_size], index, self.url, self.auth))
         return len(pairs)
 
     def mget(self, index: str, ids: Iterable[str], fields: Optional[List[str]] = None) -> Dict[str, dict]:
         ids = list(ids)
-        if not ids:
-            return {}
-        body = {"ids": ids}
+        return self.patiently(lambda: self._mget(index, ids, fields)) if ids else {}
+
+    def ensure_mapping(self, index: str, properties: dict) -> str:
+        return self.patiently(lambda: self._ensure_mapping(index, properties))
+
+    def _mget(self, index: str, ids: Iterable[str], fields: Optional[List[str]] = None) -> Dict[str, dict]:
+        body = {"ids": list(ids)}
         path = f"{self.url}/{index}/_mget"
         if fields:
             path += "?_source_includes=" + ",".join(fields)
@@ -43,7 +79,7 @@ class EsClient:
             raise
         return {d["_id"]: d.get("_source", {}) for d in res.get("docs", []) if d.get("found")}
 
-    def ensure_mapping(self, index: str, properties: dict) -> str:
+    def _ensure_mapping(self, index: str, properties: dict) -> str:
         """Create `index` with these field types, or add them to an existing index.
 
         Returns "created", "updated" or "conflict: ..." (a field already exists with another type;
@@ -59,12 +95,14 @@ class EsClient:
             put(index, {"mappings": {"properties": properties}})
             return "created"
         except urllib.error.HTTPError as exc:
-            if "resource_already_exists" not in exc.read().decode("utf-8", "replace"):
+            if exc.code != 400 or "resource_already_exists" not in exc.read().decode("utf-8", "replace"):
                 raise
         try:
             put(f"{index}/_mapping", {"properties": properties})
             return "updated"
         except urllib.error.HTTPError as exc:
+            if exc.code != 400:
+                raise
             return "conflict: " + exc.read().decode("utf-8", "replace")[:300]
 
 
