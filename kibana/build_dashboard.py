@@ -63,10 +63,10 @@ def top(label, field, size, order=None):
                        "otherBucket": False, "missingBucket": False, "parentFormat": {"id": "terms"}}}
 
 
-def over_time(field, interval="auto"):
+def over_time(field, interval="auto", show_gaps=False):
     return {"label": "Thời gian", "customLabel": True, "dataType": "date", "operationType": "date_histogram",
             "sourceField": field, "isBucketed": True, "scale": "interval",
-            "params": {"interval": interval, "includeEmptyRows": False, "dropPartials": False,
+            "params": {"interval": interval, "includeEmptyRows": show_gaps, "dropPartials": False,
                        "ignoreTimeRange": interval != "auto"}}
 
 
@@ -86,13 +86,13 @@ def big_number(title, view, column, subtitle):
                 {"layerId": "a", "layerType": "data", "metricAccessor": "value", "subtitle": subtitle})
 
 
-def xy(title, layers, y_title, legend=True):
+def xy(title, layers, y_title, legend=True, show_gaps=False):
     layers = [(view, {f"{name}{i}": {**column, "params": {**column["params"], "orderBy": {
         "type": "column", "columnId": f"y{i}"}}} if column.get("params", {}).get("orderBy", {}).get("columnId") else column
         for name, column in columns.items()}, kind, colour) for i, (view, columns, kind, colour) in enumerate(layers)]
     return lens(title, "lnsXY", {f"l{i}": layer[:2] for i, layer in enumerate(layers)}, {
         "legend": {"isVisible": legend, "position": "bottom", "legendSize": "auto"}, "valueLabels": "hide",
-        "preferredSeriesType": layers[0][2], "fittingFunction": "Linear", "yTitle": y_title,
+        "preferredSeriesType": layers[0][2], "fittingFunction": "None" if show_gaps else "Linear", "yTitle": y_title,
         "axisTitlesVisibilitySettings": {"x": False, "yLeft": True, "yRight": False},
         "layers": [{"layerId": f"l{i}", "layerType": "data", "seriesType": kind, "xAccessor": f"x{i}", "accessors": [f"y{i}"],
                     **({"splitAccessor": f"split{i}"} if f"split{i}" in columns else {}),
@@ -186,8 +186,8 @@ PANELS = [
     (24, 13, heatmap("PM2.5 lịch sử theo Giờ x Thứ (giờ Việt Nam)", BATCH, top("Giờ", "local_hour", 24),
                      top("Thứ", "local_weekday", 7), number(PM25, "average", "pm25", 1))),
     (24, 13, xy("PM2.5 lịch sử theo quốc gia (trung bình ngày)", [
-        (BATCH, {"x": over_time("hour_ts", "1d"), "split": top("Quốc gia", "country", 7),
-                 "y": number(PM25, "average", "pm25", 1)}, "line", None)], PM25)),
+        (BATCH, {"split": top("Quốc gia", "country", 7), "x": over_time("hour_ts", "1d", show_gaps=True),
+                 "y": number(PM25, "average", "pm25", 1)}, "line", None)], PM25, show_gaps=True)),
     (24, 13, xy("Số cảnh báo theo loại", [
         (ALERTS, {"x": over_time("detected_at"), "split": top("Loại", "alert_type", 3), "y": rows("Cảnh báo")},
          "bar_stacked", None)], "Cảnh báo")),

@@ -11,6 +11,7 @@ from ingestion.normalizer import pm25_to_us_epa_aqi, build_event_id
 from ingestion.stations_catalog import ASEAN_BENCHMARK_CITIES, VIETNAM_CITIES, OPENAQ_ASEAN_LOCATIONS
 
 ROOT = "hdfs://namenode:9000/data"
+LIVE = "live"
 FIELDS = "pm25 pm10 no2 o3 so2 co".split()
 CAT = {s["station_id"]: s for s in VIETNAM_CITIES + ASEAN_BENCHMARK_CITIES}
 SCHEMA = ("source string, station_id string, event_time timestamp, event_id string, "
@@ -36,17 +37,23 @@ def measure(p, v, unit):
         raise ValueError("invalid_value")
 
 
-def meteo(raw):
+def meteo(raw, sensor="model"):
     try:
         d = json.loads(raw)
     except ValueError:
         raise ValueError("invalid_json")
+    if sensor == LIVE and isinstance(d, dict) and d.get("source") == "waqi_api":
+        return None
     if not isinstance(d, dict) or d.get("source") != "open_meteo" or d.get("is_simulated"):
         raise ValueError("invalid_source")
     station = CAT.get(str(d.get("station_id")))
     return station, d.get("event_time"), [
         (p, d[p], "mg/m3" if p == "co" else "ug/m3")
-        for p in FIELDS if d.get(p) is not None], "model"
+        for p in FIELDS if d.get(p) is not None], sensor
+
+
+def live_meteo(raw):
+    return meteo(raw, LIVE)
 
 
 def openaq(raw):
@@ -70,9 +77,9 @@ ADAPTERS = {"open_meteo": (meteo, "openmeteo_aq", "*.jsonl"),
 STATIONS = {**CAT, **{s["station_id"]: s for s in OPENAQ_ASEAN_LOCATIONS.values()}}
 
 
-def parse(source, raw, country, period):
+def parse(source, raw, country, period, adapter=None):
     try:
-        row = ADAPTERS[source][0](raw)
+        row = (adapter or ADAPTERS[source][0])(raw)
         if row is None:
             return
         station, stamp, items, sensor = row
@@ -107,7 +114,9 @@ def resolve(group):
     station = STATIONS[sid]
     values = {p: {} for p in FIELDS}
     duplicates = conflicts = 0
-    for sensor, measurements in rows:
+    rows = list(rows)
+    downloaded = [row for row in rows if row[0] != LIVE]
+    for sensor, measurements in downloaded or rows:
         for p, v in measurements.items():
             distinct = values[p].setdefault(sensor, set())
             duplicates += int(v in distinct)
@@ -146,7 +155,7 @@ def rename(fs, path, a, b):
 
 
 def run(spark, country, period, source, sandbox, shrink=False, confirm_complete=False, routed=False, metrics=None,
-        files=None, may_be_missing=()):
+        files=None, may_be_missing=(), live=()):
     if not re.fullmatch("[A-Z]{2}", country) or not re.fullmatch(r"\d{4}-(0[1-9]|1[012])", period):
         raise ValueError("invalid partition")
     base = ROOT
@@ -178,6 +187,10 @@ def run(spark, country, period, source, sandbox, shrink=False, confirm_complete=
                 print("input", name, records.count())
             inputs.append(lines.rdd.flatMap(
                 lambda r, n=name: parse(n, r.value, country, period)))
+    if live:
+        lines = spark.read.text(list(live))
+        print("input live", len(live), "files,", lines.count(), "lines")
+        inputs.append(lines.rdd.flatMap(lambda r: parse("open_meteo", r.value, country, period, live_meteo)))
     parsed = sc.union(inputs).persist()
     try:
         rejects = spark.createDataFrame(parsed.filter(lambda r: r[0] != "ok"),

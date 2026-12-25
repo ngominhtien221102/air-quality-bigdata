@@ -109,6 +109,21 @@ def synthetic():
     assert len(snapshot()) == 3
     assert [r for r in snapshot() if r.month == 2] == [r for r in before if r.month == 2]
     print("PASS authorized shrink")
+    fresh = dict(record, pm25=99, is_simulated=False)
+    folder = "live_aq/date=2024-02-01/0.1-5"
+    write(folder + "/part-0", "\n".join(json.dumps(r) for r in [
+        fresh, dict(fresh, event_time="2024-01-31T23:00:00Z", pm25=12),
+        dict(fresh, event_time="2024-01-31T23:00:00Z", pm25=12), dict(fresh, event_time="2024-02-01T00:00:00Z"),
+        dict(fresh, source="waqi_api", station_id="VN-HN-001-WAQI", pm25=None),
+        dict(fresh, event_time="2024-01-31T22:00:00Z", is_simulated=True)]).encode())
+    live = [base + "/raw/" + folder + "/part-0"]
+    execute("all", live=live)
+    meteo = {str(r.event_time): r.pm25 for r in snapshot() if r.source == "open_meteo" and r.month == 1}
+    assert meteo == {"2024-01-02 07:00:00": 9, "2024-01-31 23:00:00": 12}, meteo
+    before = snapshot()
+    execute("all", live=live)
+    assert snapshot() == before
+    print("PASS live readings fill gaps, downloaded history wins")
 
 
 if len(sys.argv) > 1:

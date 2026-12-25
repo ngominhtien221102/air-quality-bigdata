@@ -6,6 +6,7 @@
 flowchart TD
     A[OpenAQ / Open-Meteo historical data] --> B[Input inventory & bundle]
     B --> C[HDFS raw]
+    L[Live readings from Kafka, saved by Speed] --> C
     C --> D[Spark AQ normalization]
     C --> E[Spark Weather normalization]
     D --> F[Partitioned AQ Parquet]
@@ -37,6 +38,11 @@ Các file dưới đây nằm trong `spark/jobs/batch/`.
 | `launch.py` | Kiểm tra hạ tầng, chuẩn bị bundle/code, chạy Spark và thu evidence. |
 | `pipeline.py` | Điều phối pipeline sandbox, kiểm tra AQ-WX, baseline, ES, replay và benchmark. |
 | `publish_production.py`, `production.py` | Lập kế hoạch và publish production (mục 4). |
+| `daily.py` | Chạy `publish_production.py` mỗi ngày trong container `batch-daily` (mục 4.1). |
+| `recent.py` | Mỗi 15 phút thêm số đo live mới vào alias `aqi_batch_hourly`, không dùng Spark (mục 4.1). |
+| `export_dataset.py` | Xuất Parquet đã làm sạch ra `dataset/` để đưa lên Git (mục 4.2). |
+| `iceberg_sync.py` | Thử nghiệm: chép Parquet vào bảng Iceberg, catalog ở PostgreSQL (mục 4.3). |
+| `webhdfs.py` | Liệt kê và đọc file raw trên HDFS qua HTTP. |
 | `bundle.py` | Đóng gói raw theo scope, manifest, checksum và routing. |
 | `job.py` | Chuẩn hóa AQ, reject, dedup, tổng hợp sensor và ghi Parquet. |
 | `weather_core.py` | Logic chuẩn hóa và kiểm tra dữ liệu thời tiết. |
@@ -59,6 +65,7 @@ Các file dưới đây nằm trong `spark/jobs/batch/`.
 | File / nhóm file | Chức năng |
 |---|---|
 | `test_transform.py`, `test_weather.py`, `test_hourly.py`, `test_hardening.py` | Unit tests cho transformation, validation và hardening. |
+| `test_production.py` | Unit tests cho kế hoạch publish, dữ liệu live, đọc HDFS và lịch chạy hằng ngày. |
 | `integration.py`, `download.py` | AQ integration và tải mẫu thực tế. |
 | `weather.ps1`, `weather_spark.py` | Weather Spark integration. |
 | `baseline.ps1`, `baseline_spark.py` | Kiểm thử tính baseline. |
@@ -85,10 +92,50 @@ python spark/jobs/batch/publish_production.py --confirm-complete    # publish
 | Hourly | alias `aqi_batch_hourly` (Kibana đọc) | Đủ document, rồi mới chuyển alias |
 
 - `--periods 2024-12` chỉ publish tháng đó. `--cores 1` để chạy cùng Speed Layer trên Worker 2 cores (đặt `SPEED_CORES=1`).
+- **RAM:** cần khoảng 1,8 GB trống. Thiếu thì lệnh dừng ngay và báo, vì hết RAM sẽ làm Kafka và Kibana ngừng trả lời.
 - Tháng thiếu hẳn một nguồn sẽ bị chặn. Chỉ thêm `--allow-missing-source` khi nguồn đó thật sự không có dữ liệu.
+- **Dữ liệu live:** kế hoạch gồm cả bản tin thật mà Speed lưu ở `/data/raw/live_aq/`. Giờ nào đã có trong dữ liệu tải về thì dùng số tải về. Tháng có dữ liệu live vẫn được publish khi chưa có OpenAQ, vì OpenAQ đến trễ. Thời tiết live chưa được làm sạch.
+- `--only-changed` bỏ qua tháng có số dòng đã publish khớp với raw. Cách này chỉ so số dòng, nên khi tải lại dữ liệu để sửa giá trị thì chạy không có tùy chọn này.
 - Lỗi giữa chừng: sửa rồi chạy lại. Phần đã publish vẫn dùng được. Log Spark ở `data/batch-logs/`.
 - **Rollback:** bản Parquet cũ nằm ở `/data/batch/backup/`, `/data/batch/wx/backup/`, `/data/batch/baseline/backup/`. Elasticsearch giữ lại một phiên bản trước; đổi alias `aqi_batch_hourly` về phiên bản đó.
 - Lệnh này không ghi PostgreSQL. Nạp baseline vào PostgreSQL: xem [baseline](../../../docs/batch/baseline.md).
+
+### 4.1. Chạy tự động mỗi ngày
+
+```powershell
+docker compose up -d batch-daily
+docker compose logs -f batch-daily
+```
+
+- Chạy lúc 07:30 giờ Việt Nam. Đổi giờ bằng `BATCH_DAILY_AT=HH:MM` trong `.env`. Nếu lúc đó máy tắt thì chạy bù khoảng 3 phút sau khi bật lại.
+- Đọc toàn bộ raw từ HDFS (không so với `data/`), chỉ publish tháng có dòng mới (`--only-changed`), rồi làm mới baseline và alias. Dùng 1 core, nên Worker 2 cores cần `SPEED_CORES=1` để chạy cùng Speed Layer.
+- Tải thêm lịch sử thì chỉ cần chạy `python ingestion/upload_to_hdfs.py`, lần chạy sau sẽ tự publish. Tải lại một tháng đã có thì xóa file cũ của tháng đó trong `data/` và HDFS trước; với thời tiết, hai file lệch giá trị sẽ làm lần chạy dừng.
+- Log Spark của mỗi lần chạy ở `data/batch-logs/`. Trên Linux, container chạy bằng UID 185 nên cần cấp quyền ghi thư mục này.
+- Lỗi thì thử lại sau 10 phút và 30 phút, rồi đợi ngày hôm sau. [Giám sát](../../../docs/OPERATIONS.md) cảnh báo khi lần chạy cuối bị lỗi hoặc lần chạy tốt cuối đã quá 26 giờ.
+- **Số đo mới trong ngày:** cùng container này chạy `recent.py` mỗi 15 phút. Nó đọc số đo live của 3 ngày gần nhất trong HDFS và chỉ thêm những giờ chưa có vào biểu đồ lịch sử. Parquet, baseline và giá trị đã có vẫn do lần chạy 07:30 cập nhật.
+
+### 4.2. Xuất Parquet cho Git
+
+```powershell
+python spark/jobs/batch/export_dataset.py
+```
+
+Ghi `dataset/aq/YYYY-MM.parquet` và `dataset/wx/YYYY-MM.parquet` từ Parquet trong HDFS. Chỉ thay file của tháng có dữ liệu đổi, nên chạy lại không làm Git phình ra. Mặc định chỉ có Open-Meteo. `--openaq` xuất thêm `dataset/aq_openaq/`; giấy phép OpenAQ khác nhau theo từng nhà cung cấp, cần kiểm tra trước khi đưa lên repo công khai. Cách đọc: [dataset/README.md](../../../dataset/README.md).
+
+### 4.3. Iceberg (thử nghiệm)
+
+```powershell
+python spark/jobs/batch/iceberg_sync.py                                  # chép những tháng có thay đổi
+python spark/jobs/batch/iceberg_sync.py --history                        # xem các phiên bản
+python spark/jobs/batch/iceberg_sync.py --rollback aq <snapshot_id>      # quay về phiên bản cũ
+```
+
+- Bảng `<catalog>.air.aq` và `<catalog>.air.wx` là bản sao của Parquet. Pipeline, dashboard và notebook vẫn đọc Parquet; Parquet là bản gốc.
+- **Catalog** (phiên bản hiện tại của mỗi bảng) nằm ở PostgreSQL online, trong hai bảng `iceberg_tables` và `iceberg_namespace_properties` do Iceberg tự tạo. **Dữ liệu** nằm ở `/data/iceberg/<catalog>` trong HDFS của từng máy, nên máy khác thấy tên bảng nhưng không đọc được dữ liệu. Muốn dùng chung thì cần kho chung như S3.
+- Mỗi máy đặt `ICEBERG_CATALOG` riêng trong `.env`: `lake_` và tên của bạn, chữ thường. Hai máy dùng cùng tên sẽ ghi đè con trỏ của nhau.
+- Sau khi rollback, lần chép tiếp theo đưa bảng về đúng Parquet.
+- Dùng Iceberg 1.10.2 vì từ bản 1.11 cần Java mới hơn Java 11 của image Spark.
+- Checkpoint của Spark Streaming không đặt ở PostgreSQL được, vẫn ở HDFS.
 
 ## 5. Chạy demo và benchmark
 

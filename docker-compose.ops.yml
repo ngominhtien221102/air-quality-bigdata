@@ -96,6 +96,14 @@ services:
     logging: *capped-logs
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_ENDPOINT_IN_DOCKER-http://otel-collector:4318}
+  live-fetcher:
+    logging: *capped-logs
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_ENDPOINT_IN_DOCKER-http://otel-collector:4318}
+  batch-daily:
+    logging: *capped-logs
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_ENDPOINT_IN_DOCKER-http://otel-collector:4318}
   spark-master:
     logging: *capped-logs
     environment:

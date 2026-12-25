@@ -1,8 +1,11 @@
 import argparse
+import calendar
 from datetime import date, timedelta
 import json
 from pathlib import Path
 from time import perf_counter
+
+from pyspark.sql.utils import AnalysisException
 
 import hourly
 import job
@@ -19,6 +22,17 @@ def raw_files(country, period):
     days = [f"{d:%Y%m%d}" for d in (first - timedelta(days=1), after)] + [f"{first:%Y%m}*"]
     return {"open_meteo": country + "_*.jsonl",
             "openaq": "location-{" + ",".join(locations or ["none"]) + "}-{" + ",".join(days) + "}.csv.gz"}
+
+
+def published(spark, table):
+    try:
+        frame = spark.read.parquet(f"{job.ROOT}/parquet/{table}")
+    except AnalysisException:
+        return {}
+    found = {}
+    for r in frame.groupBy("country", "year", "month", "source").count().collect():
+        found.setdefault(f"{r.country} {r.year}-{r.month:02}", {})[r.source] = r["count"]
+    return found
 
 
 def publish_hourly(spark, allow_shrink):
@@ -45,16 +59,25 @@ def run(spark, plan, allow_shrink=False):
         times[name] = round(perf_counter() - start, 1)
         print("DONE", name, times[name], "s", flush=True)
 
+    aq, wx = (published(spark, "aq"), published(spark, "wx")) if plan["only_changed"] else ({}, {})
+    unchanged = 0
     for country, period, missing in plan["partitions"]:
+        name = country + " " + period
         files = raw_files(country, period)
-        step(f"aq {country} {period}", lambda: job.run(
-            spark, country, period, "all", None, shrink=allow_shrink, confirm_complete=True, files=files,
-            may_be_missing=missing))
-        stations = plan["weather"].get(country + " " + period)
-        if stations:
-            step(f"weather {country} {period}", lambda: weather_job.run(
+        if aq.get(name) == plan["rows"][name]:
+            unchanged += 1
+        else:
+            step(f"aq {name}", lambda: job.run(
+                spark, country, period, "all", None, shrink=allow_shrink, confirm_complete=True, files=files,
+                may_be_missing=missing, live=plan["live"].get(name, ())))
+        stations = plan["weather"].get(name)
+        hours = 24 * calendar.monthrange(*map(int, period.split("-")))[1]
+        if stations and sum(wx.get(name, {}).values()) != hours * len(stations):
+            step(f"weather {name}", lambda: weather_job.run(
                 spark, None, country, period, stations, allow_shrink, confirm_complete=True,
                 files=files["open_meteo"]))
+    if unchanged:
+        print("SKIP", unchanged, "months without new rows", flush=True)
     step("baseline", lambda: Publisher(spark).publish(plan["scope"], confirm=True))
     step("hourly", lambda: publish_hourly(spark, allow_shrink))
     print("PASS batch published in", round(sum(times.values()), 1), "s", flush=True)

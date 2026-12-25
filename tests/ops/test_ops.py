@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -139,6 +140,29 @@ class WarningTest(unittest.TestCase):
             with self.assertRaises(RuntimeError) as caught:
                 monitor.send_telegram("hello")
         self.assertNotIn("123:abc", str(caught.exception))
+
+
+class DailyBatchTest(unittest.TestCase):
+    def problem(self, last_good_hours, monitor_up_hours=2, failed=False):
+        def latest(metric, group=None, within=monitor.FRESH, value=None, where=None):
+            if metric == "httpcheck.status":
+                return {"": (1, 0)}
+            if metric != "aq.batch.success":
+                return {}
+            if failed and value is None:
+                return {"batch-daily": (0, 60)}
+            return {"batch-daily": (1, last_good_hours * 3600)} if last_good_hours * 3600 < within else {}
+
+        with mock.patch.object(monitor, "latest", latest), \
+                mock.patch.object(monitor, "STARTED", time.time() - monitor_up_hours * 3600):
+            return monitor.evaluate().get("batch")
+
+    def test_late_or_failed(self):
+        self.assertIsNone(self.problem(25))
+        self.assertIn("27 hours old", self.problem(27))
+        self.assertIsNone(self.problem(27, monitor_up_hours=0.5))
+        self.assertIsNone(self.problem(24 * 15))
+        self.assertEqual(self.problem(1, failed=True), "The last run failed: batch-daily")
 
 
 class RepositoryTest(unittest.TestCase):

@@ -414,6 +414,58 @@ services:
     networks:
       - bigdata-net
 
+  live-fetcher:
+    image: python:3.12-alpine
+    container_name: aq-live-fetcher
+    profiles: ["speed"]
+    restart: unless-stopped
+    init: true
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - >-
+        python -c "import kafka" 2>/dev/null
+        || pip install --quiet --no-cache-dir --root-user-action=ignore --disable-pip-version-check kafka-python-ng==2.2.3
+        && exec python -u ingestion/fetch_realtime_api.py --bootstrap kafka:9092 --scope vn --interval 900
+    environment:
+      WAQI_TOKEN: ${WAQI_TOKEN:-}
+    volumes:
+      - ./ingestion:/app/ingestion:ro
+      - ./spark/jobs:/app/spark/jobs:ro
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    networks:
+      - bigdata-net
+
+  batch-daily:
+    image: apache/spark:3.5.3-python3
+    container_name: aq-batch-daily
+    profiles: ["batch"]
+    restart: unless-stopped
+    init: true
+    command: ["python3", "/app/spark/jobs/batch/daily.py"]
+    environment:
+      HOME: /tmp
+      PYTHONUNBUFFERED: "1"
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      BATCH_DAILY_AT: ${BATCH_DAILY_AT:-07:30}
+    volumes:
+      - ./config/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+      - ./spark/jobs:/app/spark/jobs:ro
+      - ./ingestion:/app/ingestion:ro
+      - ./data:/app/data
+    depends_on:
+      spark-worker:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
+      es-init:
+        condition: service_completed_successfully
+    networks:
+      - bigdata-net
+
   # ---------------------------------------------------------------------------
   # 5. JupyterLab PySpark (Tuy chon cho EDA & MLlib)
   #    Lenh: docker compose --profile spark --profile jupyter up -d

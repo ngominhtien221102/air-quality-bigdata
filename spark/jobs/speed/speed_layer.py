@@ -45,6 +45,36 @@ def log(msg: str) -> None:
     print(f"[speed {now}Z] {msg}", flush=True)
 
 
+LIVE_FOLDERS = {"raw.aq": "live_aq", "raw.wx": "live_wx"}
+
+
+def live_messages(raw: DataFrame) -> DataFrame:
+    simulated = F.coalesce(F.get_json_object("line", "$.is_simulated") == "true",
+                           F.get_json_object("line", "$.source") == "simulator", F.lit(False))
+    return (raw.select("topic", "partition", "offset", F.date_format("timestamp", "yyyy-MM-dd").alias("date"),
+                       F.regexp_replace(F.col("value").cast("string"), "[\r\n]+", " ").alias("line"))
+            .where(F.col("line").isNotNull() & ~simulated))
+
+
+def make_archive_handler(root: str):
+    def handle(df: DataFrame, batch_id: int):
+        live = live_messages(df).persist()
+        try:
+            folders = {}
+            spans = live.groupBy("topic", "date", "partition").agg(
+                F.min("offset").alias("first"), F.max("offset").alias("last"), F.count("*").alias("messages"))
+            for r in spans.orderBy("topic", "date", "partition").collect():
+                folders.setdefault((r.topic, r.date), []).append((f"{r.partition}.{r.first}-{r.last}", r.messages))
+            for (topic, date), parts in folders.items():
+                folder = f"{LIVE_FOLDERS[topic]}/date={date}/{'_'.join(name for name, _ in parts)}"
+                (live.where((F.col("topic") == topic) & (F.col("date") == date)).select("line").coalesce(1)
+                 .write.mode("overwrite").text(f"{root.rstrip('/')}/{folder}"))
+                log(f"speed_archive batch {batch_id}: {sum(n for _, n in parts)} messages -> {folder}")
+        finally:
+            live.unpersist()
+    return handle
+
+
 #1. Read + 2. Clean data from raw.aq topic
 def parse(raw: DataFrame) -> DataFrame:
     """Kafka rows (value, timestamp) -> typed records with kafka_ts.
@@ -431,6 +461,8 @@ def parse_args(argv=None):
     p.add_argument("--trigger", default=env("SPEED_TRIGGER", "30 seconds"))
     # HDFS root for the checkpoints (processed offsets + state) of the 3 queries.
     p.add_argument("--checkpoint-root", default=env("SPEED_CHECKPOINT_ROOT", "hdfs://namenode:9000/checkpoints"))
+    p.add_argument("--archive-root", default=env("SPEED_ARCHIVE_ROOT", "hdfs://namenode:9000/data/raw"))
+    p.add_argument("--archive-trigger", default=env("SPEED_ARCHIVE_TRIGGER", "5 minutes"))
 
     # --- Group 3: Elasticsearch ---
     # ES address and password.
@@ -479,6 +511,7 @@ def log_config(args) -> None:
                      + f"  (reload every {args.baseline_refresh_sec}s)"),
         ("Elasticsearch", f"{args.es_url}  index {args.rt_index} + {args.alerts_index}"),
         ("Postgres", "ON" if args.pg else "off"),
+        ("Live archive", f"{args.archive_root}  {', '.join(LIVE_FOLDERS.values())}  (every {args.archive_trigger})"),
         ("Checkpoints", args.checkpoint_root),
         ("Sim id suffix", repr(args.sim_id_suffix)),
     ]
@@ -503,12 +536,12 @@ def main(argv=None):
     # Print the effective config once at startup, one setting per line.
     log_config(args)
 
-    def source():
+    def source(topics=args.input_topic, offsets=args.starting_offsets, limit=args.max_offsets_per_trigger):
         return (spark.readStream.format("kafka")
                 .option("kafka.bootstrap.servers", args.kafka_bootstrap)
-                .option("subscribe", args.input_topic)
-                .option("startingOffsets", args.starting_offsets)
-                .option("maxOffsetsPerTrigger", args.max_offsets_per_trigger)
+                .option("subscribe", topics)
+                .option("startingOffsets", offsets)
+                .option("maxOffsetsPerTrigger", limit)
                 .option("failOnDataLoss", "false")
                 .load())
 
@@ -552,12 +585,20 @@ def main(argv=None):
                 .option("checkpointLocation", checkpoint("speed_quality"))
                 .trigger(processingTime=args.trigger).start())
 
+    def archive_query():
+        return (source(",".join(LIVE_FOLDERS), "earliest", 500000)
+                .writeStream.queryName("speed_archive")
+                .foreachBatch(make_archive_handler(args.archive_root))
+                .option("checkpointLocation", checkpoint("speed_archive"))
+                .trigger(processingTime=args.archive_trigger).start())
+
     reporter = telemetry.StreamReporter(Telemetry("speed-layer"), totals)
     supervisor = Supervisor({
         "speed_aq_real": lambda: aq_query("speed_aq_real", False, args.real_watermark),
         "speed_aq_sim": lambda: aq_query("speed_aq_sim", True, args.watermark),
         "speed_sensor_fault": fault_query,
         "speed_quality": quality_query,
+        "speed_archive": archive_query,
     }, log, on_failure=reporter.failed)
     supervisor.start()
     log("started queries: " + ", ".join(supervisor.names))
