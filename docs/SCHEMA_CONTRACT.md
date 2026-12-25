@@ -127,11 +127,22 @@ Do **Speed Layer (C)** phát ra khi phát hiện bất thường:
 | Đường dẫn HDFS (Full URI) | Phân vùng (Partition) | Mục đích |
 | --- | --- | --- |
 | `hdfs://namenode:9000/data/raw/openaq/` | Theo file `CSV.gz` gốc | Dữ liệu thô tải từ OpenAQ S3 |
-| `hdfs://namenode:9000/data/parquet/aq/` | `country=XX/year=YYYY/month=MM/` | Master dataset đã làm sạch, dùng cho Batch 2.1 & ML 2.3 |
+| `hdfs://namenode:9000/data/raw/live_aq/` | `date=YYYY-MM-DD/` (ngày nhận, UTC) | Bản tin thật của `raw.aq` (mục 4.1) |
+| `hdfs://namenode:9000/data/raw/live_wx/` | `date=YYYY-MM-DD/` (ngày nhận, UTC) | Bản tin thật của `raw.wx` (mục 4.1) |
+| `hdfs://namenode:9000/data/parquet/aq/` | `country=XX/year=YYYY/month=MM/` | Master dataset đã làm sạch (dữ liệu tải về và live), dùng cho Batch 2.1 & ML 2.3 |
 | `hdfs://namenode:9000/data/parquet/wx/` | `country=XX/year=YYYY/month=MM/` | Dữ liệu thời tiết lịch sử |
 | `hdfs://namenode:9000/data/parquet/baseline/` | Không phân vùng (bảng nhỏ) | Bản sao bảng `station_baseline` trên HDFS |
+| `hdfs://namenode:9000/data/iceberg/<catalog>/` | `country`, tháng của `event_time` | Thử nghiệm: bản sao Iceberg của `aq` và `wx`, catalog ở PostgreSQL. Không job nào đọc |
 | `hdfs://namenode:9000/checkpoints/speed_aq/` | Tự động quản lý bởi Spark | Checkpoint cho Spark Structured Streaming |
 | `hdfs://namenode:9000/models/pm25_forecast/` | Theo phiên bản model | Model Spark MLlib (GBT/RF) đã train |
+
+### 4.1. Dữ liệu live (`live_aq`, `live_wx`)
+
+* **Ai ghi, ai đọc:** Speed (C) chép từ Kafka vào HDFS mỗi 5 phút. Batch (B) đọc `live_aq`. `live_wx` mới chỉ được lưu, chưa có job nào làm sạch.
+* **Nội dung:** mỗi dòng là nguyên một bản tin JSON như mục 3.1 hoặc 3.2. Bản tin giả lập (`is_simulated = true`) không được lưu vào đây.
+* **Có thể trùng:** một số đo có thể nằm ở nhiều dòng, bên đọc phải khử trùng theo `(station_id, event_time)`.
+* **Trong `/data/parquet/aq/`:** số đo live của Open-Meteo mang `source = open_meteo`, tên và kiểu cột không đổi. Giờ nào đã có trong dữ liệu tải về thì dùng số tải về. Tháng có dữ liệu live có thể chưa có OpenAQ và chưa đủ giờ, nên khi train ML cần chọn tháng.
+* **WAQI:** bản tin `waqi_api` được lưu nhưng Batch bỏ qua, vì chỉ có AQI, không có nồng độ.
 
 ---
 

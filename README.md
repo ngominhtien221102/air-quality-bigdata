@@ -57,8 +57,12 @@ python scripts/init_pg.py
 ```powershell
 docker compose --profile all up -d --force-recreate es-init kafka-init spark-ivy-init
 ```
+Các service chạy nền chỉ đọc code lúc khởi động, nên sau khi pull cần tạo lại (đang bật giám sát thì thêm `ops-monitor`):
+```powershell
+docker compose up -d --force-recreate speed-layer live-fetcher batch-daily
+```
 
-* Profile `all` gồm **12 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`, `kibana-init`) — **không bao gồm** `yarn`, `jupyter` và `speed-layer` (bật riêng: `docker compose up -d speed-layer`).
+* Profile `all` gồm **12 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`, `kibana-init`) — **không bao gồm** `yarn`, `jupyter` và 3 service chạy nền `speed-layer`, `live-fetcher`, `batch-daily` (bật riêng: `docker compose up -d speed-layer live-fetcher batch-daily`).
 * Mọi cổng mở ra máy Host đều chỉ lắng nghe trên **`127.0.0.1`** (an toàn khi chạy demo trên mạng công cộng).
 * Đường chạy đã kiểm chứng chính thức: **Windows 10/11 + Docker Desktop (WSL2) + PowerShell**.
 
@@ -172,10 +176,13 @@ python ingestion/upload_to_hdfs.py
 python spark/jobs/batch/publish_production.py
 python spark/jobs/batch/publish_production.py --confirm-complete
 
-# 4c. Bật Speed Layer chạy nền, tự khởi động lại khi lỗi
-docker compose up -d speed-layer
+# 4c. Chạy nền, tự khởi động lại khi lỗi: Speed Layer, lấy API thời gian thực mỗi 15 phút, Batch lúc 07:30 mỗi ngày (số đo mới vào biểu đồ lịch sử mỗi 15 phút)
+docker compose up -d speed-layer live-fetcher batch-daily
 
-# 5. Kéo API thời gian thực (Open-Meteo AQ/Weather + WAQI nếu có token) -> Kafka raw.aq & raw.wx
+# 4d. Xuất dữ liệu đã làm sạch ra dataset/ (Parquet, đưa lên Git được)
+python spark/jobs/batch/export_dataset.py
+
+# 5. Kéo API thời gian thực một lần bằng tay (không cần nếu live-fetcher đang chạy) -> Kafka raw.aq & raw.wx
 python ingestion/fetch_realtime_api.py --scope vn --once --record-state
 
 # 6. Bật IoT Replay Simulator bắn dữ liệu thật vào Kafka raw.aq (+ cài sẵn sự cố để demo Speed Layer)
@@ -222,7 +229,7 @@ docker exec -it aq-namenode hdfs dfs -put -f /opt/data/openmeteo/aq/*.jsonl /dat
 
 ## 7. Dashboard Kibana
 
-Mở http://localhost:5601, vào **Dashboards**, chọn **Chất lượng không khí**: bản đồ trạm theo mức AQI, PM2.5 realtime, so sánh hiện tại với lịch sử theo giờ, heatmap Giờ x Thứ, lịch sử theo quốc gia và cảnh báo. Lọc theo quốc gia, thành phố, dữ liệu giả lập ở đầu trang; mặc định chỉ hiện dữ liệu thật (`false`), khi demo simulator thì bỏ lọc hoặc chọn `true`. Khoảng thời gian chỉ áp dụng cho dữ liệu realtime và cảnh báo; các biểu đồ lịch sử luôn dùng toàn bộ dữ liệu Batch.
+Mở http://localhost:5601, vào **Dashboards**, chọn **Chất lượng không khí**: bản đồ trạm theo mức AQI, PM2.5 realtime, so sánh hiện tại với lịch sử theo giờ, heatmap Giờ x Thứ, lịch sử theo quốc gia và cảnh báo. Lọc theo quốc gia, thành phố, dữ liệu giả lập ở đầu trang; mặc định chỉ hiện dữ liệu thật (`false`), khi demo simulator thì bỏ lọc hoặc chọn `true`. Khoảng thời gian chỉ áp dụng cho dữ liệu realtime và cảnh báo; các biểu đồ lịch sử luôn dùng toàn bộ dữ liệu Batch và có thêm số đo mới mỗi 15 phút.
 
 Dashboard tự nhập khi bật Kibana lần đầu và không ghi đè phần nhóm đã sửa. Muốn lấy lại bản trong Git:
 ```powershell

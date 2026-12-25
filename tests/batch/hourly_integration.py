@@ -158,7 +158,7 @@ def shared():
     stats = {key:(v["uuid"], v["primaries"]["docs"]["count"], v["primaries"]["indexing"]["index_total"],
                   v["primaries"]["indexing"]["delete_total"],
                   sorted((shard, s["seq_no"]["max_seq_no"]) for shard, entries in v["shards"].items()
-                         for s in entries if s["routing"]["primary"])) for key,v in indices.items()}
+                         for s in entries if s["routing"]["primary"])) for key,v in indices.items() if ".otel-" not in key}
     return stats, request("GET", "/_index_template/" + TEMPLATE)
 
 

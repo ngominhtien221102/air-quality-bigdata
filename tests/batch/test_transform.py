@@ -39,6 +39,23 @@ class TransformTests(unittest.TestCase):
         result, _ = job.resolve((valid[1], [valid[2]]))
         self.assertEqual((result[8], result[9], result[-2]), (None, 42, None))
 
+    def test_live(self):
+        reading = dict(source="open_meteo", station_id="VN-HN-001", event_time="2024-01-01T00:00:00Z", pm25=30,
+                       is_simulated=False)
+
+        def live(**changes):
+            return list(job.parse("open_meteo", json.dumps(dict(reading, **changes)), "VN", "2024-01", job.live_meteo))
+
+        (status, key, row), = live()
+        self.assertEqual((status, key[0], row), ("ok", "open_meteo", ("live", {"pm25": 30.0})))
+        self.assertEqual(live(source="waqi_api"), [])
+        self.assertEqual(live(is_simulated=True)[0][-1], "invalid_source")
+        (_, _, downloaded), = self.meteo()
+        result, duplicates = job.resolve((key, iter([row, downloaded, row])))
+        self.assertEqual((result[8], result[-1], duplicates), (10, 0, 0))
+        result, duplicates = job.resolve((key, iter([row, row])))
+        self.assertEqual((result[8], result[-1], duplicates), (30, 0, 1))
+
     def test_sensors(self):
         rows = []
         for sensor, value in [(1, 10), (1, 10), (1, 30), (2, 10), (3, 10)]:

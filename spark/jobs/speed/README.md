@@ -5,6 +5,8 @@
 ```mermaid
 flowchart LR
     A[Kafka raw.aq] --> B[Clean + lọc tin lỗi]
+    A -->|tin thật| I[HDFS live_aq, live_wx]
+    W[Kafka raw.wx] -->|tin thật| I
     B -->|ok| C[Cửa sổ 5 phút / trạm]
     B -->|sensor_fault| F[Cảnh báo SENSOR_FAULT]
     C --> D[Tính AQI]
@@ -23,6 +25,7 @@ flowchart LR
 4. **Tính AQI**: theo chuẩn US EPA, từ PM2.5 trung bình của cửa sổ. Nếu không có PM2.5 thì dùng trung bình AQI có sẵn từ nguồn.
 5. **So với baseline của Batch**: lấy mức PM2.5 bình thường của trạm ở đúng giờ đó (UTC), tính z-score, rồi áp 3 luật cảnh báo (vượt ngưỡng, tăng đột biến, lỗi cảm biến).
 6. **Ghi kết quả**: ghi chỉ số từng cửa sổ vào ES `aqi_rt_5m` và cảnh báo vào ES `alerts`. Chỉ cảnh báo mới hoặc vừa tăng mức độ mới được bắn vào Kafka `alerts`.
+7. **Lưu dữ liệu live cho Batch**: mỗi 5 phút, query `speed_archive` chép bản tin thật của `raw.aq` và `raw.wx` vào HDFS `/data/raw/live_aq/`, `/data/raw/live_wx/` ([SCHEMA_CONTRACT mục 4.1](../../../docs/SCHEMA_CONTRACT.md)).
 
 ## 2. File code
 
@@ -30,7 +33,7 @@ Các file code nằm trong `spark/jobs/speed/`.
 
 | File | Làm gì |
 |---|---|
-| [speed_layer.py](speed_layer.py) | Job chính, chạy cả 6 bước ở trên: đọc → lọc → gom → so baseline → ghi + cảnh báo |
+| [speed_layer.py](speed_layer.py) | Job chính, chạy cả 7 bước ở trên: đọc → lọc → gom → so baseline → ghi + cảnh báo, và lưu dữ liệu live |
 | [rules.py](rules.py) | Tính AQI, z-score, 3 luật cảnh báo và soạn nội dung cảnh báo |
 | [sinks.py](sinks.py) | Ghi kết quả ra Elasticsearch, Kafka và PostgreSQL (PostgreSQL tắt mặc định) |
 | [run.sh](run.sh) | Lệnh khởi động job trên cụm Spark của docker compose |
@@ -41,6 +44,7 @@ Các file code nằm trong `spark/jobs/speed/`.
 |---|---|
 | [test_rules.py](../../../tests/speed/test_rules.py) | Unit test cho `rules.py` (AQI, z-score, các luật cảnh báo) |
 | [pipeline_spark.py](../../../tests/speed/pipeline_spark.py) | Chạy thử bước lọc và gom cửa sổ trên Spark, không cần Kafka |
+| [archive_spark.py](../../../tests/speed/archive_spark.py) | Kiểm tra bước lưu dữ liệu live trên Spark, không cần Kafka |
 | [e2e.py](../../../tests/speed/e2e.py) | Gửi tin giả vào Kafka để kiểm tra cảnh báo trên job đang chạy (cảm biến kẹt số, tăng mức độ, tin đến trễ) |
 
 ## 3. Cách chạy
@@ -67,17 +71,16 @@ docker compose stop speed-layer        # dừng
 
 Đang sửa code thì chạy trong terminal bằng `spark/jobs/speed/run.sh` (không tự khởi động lại; script từ chối nếu service trên đang chạy).
 
-Mở thêm 2 terminal để gửi dữ liệu:
-
-**Terminal 1: gửi dữ liệu thật** (hỏi API của 20 trạm Việt Nam 15 phút một lần. Open-Meteo chỉ có số mới mỗi giờ, nên mỗi trạm vẫn có 1 bản tin/giờ, và số mới được gửi đi chậm nhất khoảng 15 phút sau khi có)
+**Gửi dữ liệu thật** (chạy nền, tự khởi động lại; hỏi API của 20 trạm Việt Nam 15 phút một lần. Open-Meteo chỉ có số mới mỗi giờ, nên mỗi trạm vẫn có 1 bản tin/giờ, và số mới được gửi đi chậm nhất khoảng 15 phút sau khi có)
 
 ```bash
-python ingestion/fetch_realtime_api.py --scope vn --interval 900
+docker compose up -d live-fetcher
+docker compose logs -f live-fetcher
 ```
 
 > **Về 20 trạm:** danh sách nằm trong [ingestion/stations_catalog.py](../../../ingestion/stations_catalog.py), chia Bắc 7, Trung 6, Nam 7, có đủ các thành phố đề yêu cầu (Hà Nội, Hải Phòng, Bắc Ninh, Đà Nẵng, Huế, TP.HCM, Bình Dương, Cần Thơ).
 
-**Terminal 2: gửi dữ liệu giả lập** (50 tin/giây, chạy liên tục, có cài sẵn tin ô nhiễm tăng vọt và tin cảm biến lỗi)
+**Gửi dữ liệu giả lập** (mở thêm 1 terminal; 50 tin/giây, chạy liên tục, có cài sẵn tin ô nhiễm tăng vọt và tin cảm biến lỗi)
 
 ```bash
 python ingestion/iot_simulator.py --rate 50 --max-events 0 --inject-spike --inject-fault
@@ -108,7 +111,7 @@ Các cột baseline Speed cần từ Batch: xem mục 6.1.
 
 ## 4. Đầu ra cho dashboard
 
-**Tách dữ liệu thật và demo:** lọc theo `is_simulated`. Giá trị `false` là dữ liệu thật lấy từ API (`fetch_realtime_api.py`, Terminal 1), `true` là dữ liệu của simulator.
+**Tách dữ liệu thật và demo:** lọc theo `is_simulated`. Giá trị `false` là dữ liệu thật lấy từ API (container `live-fetcher`), `true` là dữ liệu của simulator.
 
 **Đuôi `_SIM` trong id** (Speed tự thêm, đề không yêu cầu): Do dữ liệu thật và giả có thể trùng trạm, trùng cửa sổ (ví dụ cả hai cùng có Hà Nội 13:00–13:05), nên nếu dùng chung công thức id của đề thì bản ghi sau sẽ ghi đè bản ghi trước trên ES. Vì vậy mọi cửa sổ và cảnh báo của dữ liệu giả đều thêm `_SIM` ở cuối id, còn dữ liệu thật giữ nguyên:
 
