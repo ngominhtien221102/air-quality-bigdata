@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dự báo PM2.5 Việt Nam</title>
+<meta name="claude:search" content="Dashboard dự báo PM2.5 cho 20 điểm ở Việt Nam, 1 đến 24 giờ tới, kèm khoảng dự báo và cảnh báo vượt 55,5 µg/m³. Có màn đối chiếu dự báo với thực tế từng tháng của kỳ test và màn độ tin cậy của model. Bảng màu theo mức AQI, biểu đồ đường, nền trắng. Air quality forecast dashboard, PM2.5, AQI, model evaluation.">
+<style>
+:root{color-scheme:light;--ink:#15191f;--mute:#59616d;--line:#dfe3e8;--soft:#f3f5f7;--fc:#1d64c8;--fc2:#cfe0f7;--fc3:#e7f0fb;--miss:#c2410c;
+ --a1:#cdeac6;--a2:#fbe7a1;--a3:#f8c48c;--a4:#ec8d82;--a5:#b893d6;--a6:#8e4f63}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:70px}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,"Noto Sans",sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(27px,3.3vw,40px);line-height:1.12;letter-spacing:-.015em;font-weight:700;text-wrap:balance}
+h2{font-size:19px;line-height:1.3;font-weight:650}
+.sub{color:var(--mute);max-width:74ch;margin-top:8px}
+.how{color:var(--mute);font-size:14px;margin:3px 0 12px;max-width:70ch}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,2.4vw)}
+button,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #f5a524;outline-offset:2px;border-radius:4px}
+.num{font-variant-numeric:tabular-nums}
+header{border-bottom:1px solid var(--line);background:#fff;position:sticky;top:0;z-index:5}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 28px;min-height:56px}
+header strong{font-size:16px;font-weight:650}
+nav{display:flex;gap:4px;margin-left:auto}
+nav a{padding:15px 12px 13px;color:var(--mute);text-decoration:none;border-bottom:3px solid transparent}
+nav a[aria-current=page]{color:var(--ink);font-weight:650;border-color:var(--fc)}
+main section{display:none;padding-block:clamp(22px,3vw,38px) 40px}
+main section.on{display:block}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:right;padding:8px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{color:var(--mute);font-weight:500;font-size:14px;vertical-align:bottom;white-space:normal;line-height:1.25}
+tbody tr:last-child>*{border-bottom:0}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid #b9c0c9;border-radius:8px;overflow:hidden}
+.seg button{border:0;border-left:1px solid #b9c0c9;background:#fff;padding:9px 14px;min-height:44px;cursor:pointer}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.field{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+select{padding:9px 34px 9px 12px;min-height:44px;border:1px solid #b9c0c9;border-radius:8px;background:#fff;max-width:100%;font-size:16px;color:var(--ink)}
+svg{display:block;width:100%;overflow:visible}
+svg text{font:13px "Segoe UI",system-ui,sans-serif;fill:var(--mute)}
+svg .strong{fill:var(--ink);font-weight:650}
+.plot{position:relative}
+.tip{position:absolute;pointer-events:none;background:#15191f;color:#fff;font-size:13px;line-height:1.45;padding:7px 10px;border-radius:6px;white-space:nowrap;opacity:0;transform:translate(-50%,0);z-index:3}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--mute);margin:6px 0 4px}
+.key span::before{content:"";display:inline-block;width:18px;height:0;border-top:3px solid var(--c,var(--ink));margin-right:7px;vertical-align:4px}
+.key .box::before{height:11px;border:0;background:var(--c);vertical-align:-1px;border-radius:2px}
+footer{background:var(--soft);color:var(--mute);font-size:14px;padding-block:22px 34px}
+footer p+p{margin-top:6px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><strong>Dự báo PM2.5 Việt Nam</strong>
+<nav aria-label="Các màn"><a href="#du-bao">Dự báo</a><a href="#doi-chieu">Đối chiếu thực tế</a><a href="#do-tin-cay">Độ tin cậy</a></nav></div></header>
+<main>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,1fr);gap:clamp(24px,3.4vw,48px);margin-top:22px;align-items:start}
+.heat{border-collapse:separate;border-spacing:3px;margin:0 -3px;font-size:15px}
+.heat th,.heat td{border:0;padding:0}
+.heat thead th{padding:0 2px 4px;text-align:center}
+.heat thead th small{display:block;font-size:13px}
+.heat .region th{padding:9px 0 1px;font-weight:650;font-size:14px;text-align:left}
+.heat tbody button{width:100%;text-align:left;border:0;background:none;padding:0 6px 0 8px;height:30px;cursor:pointer;border-radius:5px;white-space:nowrap}
+.heat tbody tr:hover button{background:var(--soft)}
+.heat tbody tr.on button{background:var(--ink);color:#fff;font-weight:600}
+.heat td{height:30px;border-radius:5px;text-align:center;font-weight:600;width:12.2%}
+.heat td.now{background:none!important;box-shadow:inset 0 0 0 2px var(--b)}
+.heat .n{display:none}
+.heat td svg{display:inline-block;width:13px;height:12px;margin-left:3px;vertical-align:-1px}
+.aqi{display:grid;grid-template-columns:repeat(6,auto);gap:3px;margin-top:12px;font-size:13px;line-height:1.3}
+.aqi div{border-top:9px solid var(--b);padding-top:4px;color:var(--mute)}
+.aqi b{display:block;color:var(--ink);font-weight:600}
+.say{margin:4px 0 6px}
+.advice{display:grid;grid-template-columns:1fr 1fr;gap:16px 26px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.advice h3{font-size:16px;line-height:1.3;font-weight:650}
+.advice p{font-size:14px;color:var(--mute);margin-top:3px}
+@media(max-width:1020px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){header .wrap{padding-top:9px}.heat{font-size:14px;border-spacing:2px}.heat thead th{font-size:13px;padding:0 0 4px}.heat .w{display:none}.heat .n{display:inline}.heat tbody button{height:auto;min-height:30px}#ftable{font-size:14px}#ftable th,#ftable td{padding:7px 4px}#ftable td span{display:block}#score th,#score td{padding:7px 2px;font-size:13px}.heat tbody button{padding:0 2px 0 4px;white-space:normal;line-height:1.15;font-size:13px}.aqi{grid-template-columns:repeat(3,1fr);row-gap:10px}.advice{grid-template-columns:1fr}nav{margin:0 -12px}nav a{padding:10px 10px 9px;font-size:15px}}
+</style>
+<section id="du-bao" aria-labelledby="t1">
+ <div class="wrap">
+  <h1 id="t1"></h1><p class="sub" id="s1"></p>
+  <div class="two">
+   <div>
+    <div class="scroll"><table class="heat" id="heat"></table></div>
+    <div class="aqi" id="aqi"></div>
+    <p class="how" style="margin-top:12px">Số trong ô là PM2.5, µg/m³. Ô “Bây giờ” chỉ có viền vì đó là số hiện tại, không phải dự báo. Dấu tam giác: model bật cảnh báo vượt 55,5 ở mốc đó. Bấm vào tên điểm để xem chi tiết. <span id="shared"></span></p>
+   </div>
+   <div>
+    <h2 id="pname"></h2><p class="say" id="psay"></p>
+    <div class="key"><span style="--c:var(--ink)">Đã xảy ra</span><span style="--c:var(--fc)">Dự báo ở 5 mốc</span><span class="box" style="--c:var(--fc2)">Khoảng 80%</span><span class="box" style="--c:var(--fc3)">Khoảng 90%</span></div>
+    <div class="plot" id="fplot"></div>
+    <div class="scroll"><table id="ftable"></table></div>
+    <div class="advice" id="advice"></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<style>
+.ctl{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:end;margin-top:20px}
+.months{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:4px;margin:20px 0 6px}
+.months button{border:0;background:none;padding:4px 0 6px;cursor:pointer;display:grid;gap:3px;justify-items:center;border-radius:6px;font-size:14px;color:var(--mute)}
+.months button:hover{background:var(--soft)}
+.months i{width:min(46px,72%);background:#aebccd;border-radius:3px 3px 0 0;display:block;align-self:end}
+.months .bar{height:54px;display:grid;width:100%;justify-items:center}
+.months button[aria-pressed=true]{background:var(--soft);color:var(--ink);font-weight:650}
+.months button[aria-pressed=true] i{background:var(--fc)}
+#rtitle{margin-top:20px}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 28px;margin-top:20px}
+.figs b{display:block;font-size:30px;line-height:1.15;font-weight:650;letter-spacing:-.01em}
+.figs span{color:var(--mute);font-size:14px;display:block;margin-top:2px}
+@media(max-width:760px){.figs{grid-template-columns:1fr 1fr}.months{gap:1px}.months button{font-size:13px}.months small{display:none}}
+</style>
+<section id="doi-chieu" aria-labelledby="t2">
+ <div class="wrap">
+  <h1 id="t2">Dự báo đặt cạnh điều đã xảy ra</h1><p class="sub" id="s2"></p>
+  <div class="ctl">
+   <label class="field">Điểm<select id="pick"></select></label>
+   <div class="field"><span id="hl2">Dự báo trước</span><div class="seg" id="seg2" role="group" aria-labelledby="hl2"></div></div>
+  </div>
+  <div class="months" id="months" role="group" aria-label="Chọn tháng"></div>
+  <p class="how" id="mhow">Cột: sai số trung bình (MAE) của model trong tháng, µg/m³. Bấm để xem từng giờ.</p>
+  <h2 id="rtitle"></h2>
+  <div class="key"><span style="--c:var(--ink)">Đã xảy ra</span><span style="--c:var(--fc)">Dự báo</span><span class="box" style="--c:var(--fc2)">Khoảng 80%</span></div>
+  <div class="plot" id="rplot"></div>
+  <div class="figs" id="rfigs"></div>
+  <div id="live" style="margin-top:34px" hidden><h2>Điểm của các dự báo thật</h2>
+   <p class="how">Sai số trung bình, µg/m³, gộp mọi điểm. Chỉ tính dự báo phát trước khi biết kết quả, và chấm sau 24 giờ, khi CAMS đã chốt số. Dự báo phát ra là trung bình của model và dự báo của chính CAMS; bên nào đang sai ít hơn thì được tính nhiều hơn.</p>
+   <div class="scroll"><table id="ltable"></table></div></div>
+ </div>
+</section>
+
+<style>
+.half{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,4vw,60px);margin-top:34px}
+.rows{display:grid;gap:7px;font-size:15px}
+.rows>div{display:grid;grid-template-columns:var(--l,46%) minmax(0,1fr) 46px;gap:10px;align-items:center}
+.rows .t{background:var(--soft);height:14px;border-radius:3px;position:relative}
+.rows .t i{position:absolute;left:0;top:0;bottom:0;background:var(--fc);border-radius:3px}
+.rows .t u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.rows b{font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:44px;accent-color:var(--fc);margin:0}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:6px}
+.trio b{display:block;font-size:26px;font-weight:650;line-height:1.2}
+.trio span{font-size:14px;color:var(--mute)}
+#score tr.on{background:var(--fc3)}
+@media(max-width:860px){.half{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="do-tin-cay" aria-labelledby="t3">
+ <div class="wrap">
+  <h1 id="t3"></h1><p class="sub" id="s3"></p>
+  <div class="half" style="margin-top:26px">
+   <div><h2>Càng nhìn xa càng khó, nhưng model luôn sai ít hơn</h2>
+    <p class="how">Sai số trung bình (MAE) theo mốc, µg/m³. Hai đường xám là hai cách đoán không cần model.</p>
+    <div class="plot" id="mplot"></div></div>
+   <div><h2>Bảng điểm theo mốc</h2>
+    <p class="how">Precision: khi model cảnh báo, bao nhiêu phần là đúng. Recall: trong các giờ vượt 55,5 thật, model báo trước được bao nhiêu phần.</p>
+    <div class="scroll"><table id="score"></table></div></div>
+  </div>
+  <div id="versus" style="margin-top:36px" hidden><h2 id="vtitle"></h2>
+   <p class="how" id="vhow"></p>
+   <div class="scroll"><table id="vtable"></table></div></div>
+  <div class="ctl" style="margin-top:38px;padding-top:24px;border-top:1px solid var(--line)"><div class="field"><span id="hl3">Xem kỹ mốc</span><div class="seg" id="seg3" role="group" aria-labelledby="hl3"></div></div></div>
+  <div class="half" style="margin-top:22px">
+   <div><h2 id="reltitle"></h2><p class="how">Mỗi chấm gom các giờ mà model nói cùng một xác suất vượt 55,5. Nằm trên đường chéo là nói đúng mức; nằm cao hơn là thực tế xảy ra nhiều hơn model nói.</p>
+    <div class="plot" id="relplot"></div></div>
+   <div><h2>Đổi ngưỡng cảnh báo thì được gì, mất gì</h2><p class="how">Kéo để đặt mức xác suất từ đó model bật cảnh báo. Ngưỡng thấp: ít bỏ sót, nhiều báo nhầm.<span id="thrhow"></span></p>
+    <label class="field" for="thr"><span id="thrl"></span></label><input type="range" id="thr" min="5" max="90" step="1">
+    <div class="trio" id="trio"></div><div class="plot" id="prplot" style="margin-top:12px"></div></div>
+   <div><h2>Model dựa vào đâu</h2><p class="how">Phần đóng góp của từng nhóm thông tin vào các lần chia nhánh của cây (tổng 100%).</p>
+    <div class="rows" id="groups"></div><p class="how" style="margin-top:16px" id="top"></p></div>
+   <div><h2 id="bytitle"></h2><p class="how">Thanh xanh: MAE của model. Vạch đen: MAE khi giữ nguyên số hiện tại.</p>
+    <div class="rows" id="bypoint" style="--l:40%"></div></div>
+  </div>
+ </div>
+</section>
+</main>
+<footer><div class="wrap" id="foot"></div></footer>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const nf = (x, d = 0) => x == null || Number.isNaN(x) ? '–' : x.toLocaleString('vi-VN', {minimumFractionDigits: d, maximumFractionDigits: d});
+const pct = (x, d = 0) => nf(100 * x, d) + '%';
+const p2 = x => String(x).padStart(2, '0');
+const vn = h => new Date((h + 7) * 36e5);               // giờ Việt Nam, đọc bằng các hàm getUTC…
+const hm = h => p2(vn(h).getUTCHours()) + ':00';
+const dm = h => vn(h).getUTCDate() + '/' + (vn(h).getUTCMonth() + 1);
+const dow = h => ['Chủ nhật', 'thứ Hai', 'thứ Ba', 'thứ Tư', 'thứ Năm', 'thứ Sáu', 'thứ Bảy'][vn(h).getUTCDay()];
+const clockVN = iso => new Date(Date.parse(iso) + 7 * 36e5).toISOString().slice(11, 16);
+const day = iso => dm(Date.parse(iso) / 36e5) + '/' + vn(Date.parse(iso) / 36e5).getUTCFullYear();
+const utcDay = iso => iso.slice(0, 10).split('-').reverse().map(Number).join('/');
+const LEVELS = [[9.1, 'Tốt', '--a1', 'đến 9'], [35.5, 'Trung bình', '--a2', '9,1–35,4'], [55.5, 'Kém cho nhóm nhạy cảm', '--a3', '35,5–55,4'],
+  [125.5, 'Xấu', '--a4', '55,5–125,4'], [225.5, 'Rất xấu', '--a5', '125,5–225,4'], [1e9, 'Nguy hại', '--a6', 'từ 225,5']];
+const level = v => LEVELS.find(l => v < l[0]);
+const H = Object.keys(D.quality).map(Number);
+const byId = Object.fromEntries(D.stations.map(s => [s.id, s]));
+const F = D.forecast, T = F.issued, COL = {h: 0, t: 1, now: 2, pred: 3, lo: 4, hi: 5, lo9: 6, hi9: 7, usg: 8, unh: 9, alert: 10, aqi: 11};
+const TRI = '<svg viewBox="0 0 13 12" role="img" aria-label="cảnh báo"><path d="M6.5 0 13 12H0z" fill="#15191f"/><path d="M6.5 4v3.6M6.5 9v1.2" stroke="#fff" stroke-width="1.5"/></svg>';
+const peak = id => F.points[id].reduce((a, r) => r[COL.pred] > a[COL.pred] ? r : a);
+const highest = D.stations.map(s => s.id).sort((a, b) => peak(b)[COL.pred] - peak(a)[COL.pred])[0];
+const state = {id: highest, h: H.includes(6) ? 6 : H[0], month: null, thr: null};
+const L = D.live, old = Math.floor(Date.now() / 36e5 - T);       // L chỉ có khi trang do forecast_live.py làm lại mỗi giờ
+if (L && !L.past) {                                      // tự mở bản mới, giữ nguyên điểm và mốc đang xem
+  try { const [id, h] = JSON.parse(sessionStorage.getItem('pm25')); if (byId[id]) state.id = id; if (H.includes(h)) state.h = h; } catch { /* lần đầu mở */ }
+  setInterval(() => { if (document.hidden) return; try { sessionStorage.setItem('pm25', JSON.stringify([state.id, state.h])); } catch { /* không lưu được thì thôi */ } location.reload(); }, 6e5);
+}
+
+/* ---------- dùng chung cho các biểu đồ ---------- */
+const niceMax = v => [40, 60, 80, 100, 120, 160, 200, 250, 300, 400, 500, 700, 1000].find(x => x >= v) || 1000;
+const stepFor = m => m <= 40 ? 10 : m <= 100 ? 20 : m <= 200 ? 40 : 100;
+function frame(el, height, m, label) {
+  const W = Math.max(280, el.clientWidth), iw = W - m.l - m.r, ih = height - m.t - m.b;
+  return {W, iw, ih, m, H: height, open: `<svg viewBox="0 0 ${W} ${height}" height="${height}" role="img" aria-label="${esc(label)}">`};
+}
+const yAxis = (f, max, step, fmt = nf) => { let s = ''; for (let v = 0; v <= max + 1e-9; v += step) { const y = f.m.t + f.ih * (1 - v / max);
+  s += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${f.m.l - 8}" y="${y + 4.5}" text-anchor="end">${fmt(v)}</text>`; } return s; };
+const line = pts => { let d = '', pen = 'M'; for (const p of pts) { if (!p) { pen = 'M'; continue; } d += pen + p[0].toFixed(1) + ' ' + p[1].toFixed(1); pen = 'L'; } return d; };
+function roomiest(w, from, to, y, pts) {                 // x bắt đầu của chữ rộng w, cao 16, đặt ngay trên đường y, xa các điểm vẽ nhất
+  let best = from, most = -1;
+  for (let x = from; x <= to - w; x += 12) { let d = 60; for (const p of pts) if (p && p[0] > x - 4 && p[0] < x + w + 4) d = Math.min(d, p[1] < y - 16 ? y - 16 - p[1] : p[1] > y ? p[1] - y : 0); if (d > most + 3) { most = d; best = x; } }
+  return best;
+}
+function tooltip(el, f, find) {                          // find(x) -> {x, y, html} hoặc null
+  const tip = document.createElement('div'); tip.className = 'tip'; el.append(tip);
+  const mark = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  mark.setAttribute('y1', f.m.t); mark.setAttribute('y2', f.m.t + f.ih); mark.setAttribute('stroke', '#8a93a0'); mark.style.opacity = 0; el.querySelector('svg').append(mark);
+  el.onpointermove = e => { const box = el.getBoundingClientRect(), hit = find((e.clientX - box.left) * f.W / box.width);
+    if (!hit) { el.onpointerleave(); return; }
+    mark.setAttribute('x1', hit.x); mark.setAttribute('x2', hit.x); mark.style.opacity = 1; tip.innerHTML = hit.html; tip.style.opacity = 1;
+    const w = tip.offsetWidth / 2; tip.style.left = Math.min(box.width - w, Math.max(w, hit.x * box.width / f.W)) + 'px'; tip.style.top = Math.max(-6, hit.y - tip.offsetHeight - 14) + 'px'; };
+  el.onpointerleave = () => { tip.style.opacity = 0; mark.style.opacity = 0; };
+}
+
+/* ---------- màn 1: dự báo ---------- */
+function heat() {
+  let s = `<thead><tr><th style="text-align:left">Điểm</th><th>Bây giờ<small>${hm(T)}</small></th>` + H.map(h => `<th>+${h}<span class="w"> giờ</span><span class="n">h</span><small>${hm(T + h)}</small></th>`).join('') + '</tr></thead><tbody>';
+  let region = '';
+  for (const st of D.stations) {
+    if (st.region !== region) { region = st.region; s += `<tr class="region"><th colspan="${H.length + 2}">${esc(region)}</th></tr>`; }
+    const rows = F.points[st.id], cell = (v, cls, alert, t) => `<td class="${cls}" style="--b:var(${level(v)[2]});background:var(--b)${v >= 225.5 && !cls ? ';color:#fff' : ''}" title="${t}">${nf(v, v < 9.95 ? 1 : 0)}${alert ? TRI : ''}</td>`;
+    s += `<tr data-id="${esc(st.id)}"><th><button type="button">${esc(st.name)}</button></th>` + cell(rows[0][COL.now], 'now', 0, level(rows[0][COL.now])[1])
+      + H.map(h => { const r = rows.find(x => x[0] === h); return r ? cell(r[COL.pred], '', r[COL.alert], `${level(r[COL.pred])[1]}; khoảng 80%: ${nf(r[COL.lo])}–${nf(r[COL.hi])}; vượt 55,5: ${pct(r[COL.unh])}`) : '<td></td>'; }).join('') + '</tr>';
+  }
+  $('#heat').innerHTML = s + '</tbody>';
+  $('#heat').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) { state.id = tr.dataset.id; point(); } };
+  $('#aqi').innerHTML = LEVELS.map(l => `<div style="--b:var(${l[2]})"><b>${l[1]}</b>${l[3]}</div>`).join('');
+  const alerts = D.stations.filter(st => F.points[st.id].some(r => r[COL.alert])), top = peak(highest);
+  $('#t1').textContent = alerts.length ? `${alerts.length} trong ${D.stations.length} điểm có cảnh báo ô nhiễm trong 24 giờ tới` : 'Không điểm nào có cảnh báo ô nhiễm trong 24 giờ tới';
+  $('#s1').innerHTML = `Phát hành lúc ${hm(T)} ${dow(T)} ${dm(T)}/${vn(T).getUTCFullYear()}, giờ Việt Nam. `
+    + (alerts.length ? 'Cảnh báo ở: ' + alerts.map(st => esc(st.name)).join(', ') + '. ' : '')
+    + `Cao nhất là ${esc(byId[highest].name)}: ${nf(top[COL.pred])} µg/m³ lúc ${hm(T + top[0])} ${dm(T + top[0])}.`
+    + (old > 30 && D.run.spark ? ' Khoảng thời gian này đã qua; để có dự báo cho hôm nay, chạy lại với <code style="white-space:nowrap">--live</code>.'
+      : old > 30 && (!L || L.past) ? ' Đây là giờ cuối cùng trong dữ liệu kèm theo, không phải hôm nay.'
+      : !L || L.past ? '' : old > 3 ? ` <b>Dự báo này đã cũ ${old} giờ</b>: chương trình dự báo có thể đang tắt.` : ' Trang này được làm lại mỗi giờ.');
+  const shared = [...new Set(D.stations.map(s => s.series))].filter(id => cellNames(id).length > 1);
+  if (shared.length) $('#shared').textContent = `Các điểm nằm chung một ô lưới CAMS nên có số hiện tại giống nhau: ${shared.map(id => cellNames(id).join(', ')).join('; ')}.`;
+}
+function point() {
+  const st = byId[state.id], rows = F.points[st.id], q = h => D.quality[h], now = rows[0][COL.now], top = peak(st.id);
+  document.querySelectorAll('#heat tr[data-id]').forEach(tr => { const on = tr.dataset.id === st.id; tr.classList.toggle('on', on); tr.querySelector('button').setAttribute('aria-pressed', on); });
+  $('#pname').textContent = st.name;
+  const risky = rows.reduce((a, r) => r[COL.unh] > a[COL.unh] ? r : a), on = rows.filter(r => r[COL.alert]);
+  $('#psay').textContent = `Bây giờ ${nf(now)} µg/m³ (${level(now)[1].toLowerCase()}). Cao nhất trong 5 mốc: ${nf(top[COL.pred])} lúc ${hm(T + top[0])} ${dm(T + top[0])}. `
+    + (on.length ? `Cảnh báo bật ở mốc ${on.map(r => r[0]).join(', ')} giờ.` : `Khả năng vượt 55,5 cao nhất là ${pct(risky[COL.unh])}, chưa tới ngưỡng cảnh báo ${pct(q(risky[0]).thr)} của mốc ${risky[0]} giờ.`);
+  $('#ftable').innerHTML = '<thead><tr><th>Mốc</th><th>Dự báo</th><th>Khoảng 80%</th><th>Vượt 35,5</th><th>Vượt 55,5</th><th>AQI</th></tr></thead><tbody>'
+    + rows.map(r => `<tr><td>+${r[0]} giờ <span style="color:var(--mute)">${hm(T + r[0])}</span></td><td><b>${nf(r[COL.pred])}</b></td><td>${nf(r[COL.lo])}–${nf(r[COL.hi])}</td><td>${pct(r[COL.usg])}</td><td>${r[COL.alert] ? '<b>' + pct(r[COL.unh]) + '</b> ' + TRI.replace('<svg', '<svg style="display:inline;width:13px"') : pct(r[COL.unh])}</td><td>${r[COL.aqi]}</td></tr>`).join('') + '</tbody>';
+  advice(rows);
+  drawForecast(rows);
+}
+function advice(rows) {                                  // bốn luật cố định trên 5 dự báo, không phải lời khuyên y tế riêng
+  const best = rows.reduce((a, r) => r[COL.hi] < a[COL.hi] ? r : a), clean = rows.every(r => r[COL.hi] < 35.5), near = rows.filter(r => r[0] <= 6);
+  const nearTop = near.reduce((a, r) => r[COL.unh] > a[COL.unh] ? r : a), bad = rows.filter(r => r[COL.pred] >= 55.5), fair = rows.filter(r => r[COL.pred] >= 35.5);
+  const usg = rows.filter(r => r[COL.usg] >= .5), usgTop = rows.reduce((a, r) => r[COL.usg] > a[COL.usg] ? r : a);
+  const when = r => hm(T + r[0]) + (r[0] >= 24 ? ' ngày ' + dm(T + r[0]) : ''), list = q => q.map(when).join(', '), hours = q => q.map(r => r[0]).join(', ');
+  const items = [
+    clean ? ['Ra ngoài giờ nào cũng được', 'Cận trên của khoảng 80% ở cả 5 mốc đều dưới 35,5.'] : [bad.length === rows.length ? `Nên hạn chế ra ngoài; đỡ nhất là khoảng ${when(best)}` : `Nếu chọn được giờ, nên ra ngoài khoảng ${when(best)}`, `Mốc này có cận trên của khoảng 80% thấp nhất: ${nf(best[COL.hi])}.`],
+    [near.some(r => r[COL.alert]) ? 'Đeo khẩu trang lọc bụi mịn nếu đi đường trong 6 giờ tới' : 'Không có cảnh báo cho 6 giờ tới', `Khả năng vượt 55,5 cao nhất là ${pct(nearTop[COL.unh])}; ngưỡng cảnh báo của mốc đó là ${pct(D.quality[nearTop[0]].thr)}.`],
+    bad.length ? [`Đóng cửa sổ quanh ${list(bad)}`, `Dự báo từ 55,5 trở lên ở mốc ${hours(bad)} giờ.`] : fair.length ? ['Nhà có người nhạy cảm nên đóng cửa sổ', `Dự báo từ 35,5 trở lên quanh ${list(fair)}.`] : ['Mở cửa sổ được', 'Cả 5 mốc đều có dự báo dưới 35,5.'],
+    usg.length ? ['Người già, trẻ nhỏ, người có bệnh hô hấp nên vận động ngoài trời ngắn và nhẹ hơn', `Khả năng vượt 35,5 từ 50% trở lên ở mốc ${hours(usg)} giờ.`] : ['Nhóm nhạy cảm sinh hoạt bình thường', `Khả năng vượt 35,5 cao nhất là ${pct(usgTop[COL.usg])}, ở mốc ${usgTop[0]} giờ.`]];
+  $('#advice').innerHTML = items.map(([a, b]) => `<div><h3>${esc(a)}</h3><p>${esc(b)}</p></div>`).join('');
+}
+function drawForecast(rows = F.points[state.id]) {
+  const el = $('#fplot'), past = el.clientWidth < 520 ? 36 : D.historyHours, hist = D.history[state.id].slice(D.historyHours - past);
+  const f = frame(el, 290, {l: 40, r: 26, t: 20, b: 42}, `PM2.5 ${past} giờ qua và dự báo 24 giờ tới tại ${byId[state.id].name}`);
+  const max = niceMax(Math.max(66, ...hist.filter(v => v != null), ...rows.map(r => r[COL.hi9])) * 1.04), x = h => f.m.l + f.iw * (h - T + past) / (past + 24), y = v => f.m.t + f.ih * (1 - v / max);
+  const now = rows[0][COL.now], band = (a, b) => 'M' + [[T, now], ...rows.map(r => [T + r[0], r[b]])].concat(rows.map(r => [T + r[0], r[a]]).reverse()).map(([h, v]) => x(h).toFixed(1) + ' ' + y(v).toFixed(1)).join('L') + 'Z';
+  let s = f.open + yAxis(f, max, stepFor(max));
+  for (let h = T - past; h <= T + 24; h++) { const hr = vn(h).getUTCHours(); if (hr % 12) continue;
+    s += `<line x1="${x(h)}" x2="${x(h)}" y1="${f.m.t + f.ih}" y2="${f.m.t + f.ih + 5}" stroke="#8a93a0"/><text x="${x(h)}" y="${f.m.t + f.ih + 19}" text-anchor="middle">${hr ? '12h' : '0h'}</text>` + (hr ? '' : `<text x="${x(h)}" y="${f.m.t + f.ih + 35}" text-anchor="middle">${dm(h)}</text>`); }
+  s += `<path d="${band(COL.lo9, COL.hi9)}" fill="var(--fc3)"/><path d="${band(COL.lo, COL.hi)}" fill="var(--fc2)"/>`;
+  const drawn = hist.map((v, i) => v == null ? null : [x(T - past + i), y(v)]);
+  for (const [v, name, w] of f.iw < 420 ? [[35.5, '35,5', 28], [55.5, '55,5: cảnh báo', 96]] : [[35.5, '35,5: kém cho nhóm nhạy cảm', 192], [55.5, '55,5: ngưỡng cảnh báo', 146]]) s += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#59616d" stroke-dasharray="5 4"/><text x="${roomiest(w, f.m.l + 5, x(T) - 4, y(v) - 3, drawn)}" y="${y(v) - 5}">${name}</text>`;
+  s += `<line x1="${x(T)}" x2="${x(T)}" y1="${f.m.t - 4}" y2="${f.m.t + f.ih}" stroke="#8a93a0"/><text x="${x(T) - 6}" y="${f.m.t + 5}" text-anchor="end">phát hành ${hm(T)}</text>`;
+  s += `<path d="${line(drawn)}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>`;
+  s += `<path d="${line([[x(T), y(now)], ...rows.map(r => [x(T + r[0]), y(r[COL.pred])])])}" fill="none" stroke="var(--fc)" stroke-width="2"/>`;
+  s += rows.map(r => `<circle cx="${x(T + r[0])}" cy="${y(r[COL.pred])}" r="4.5" fill="var(--fc)" stroke="#fff" stroke-width="1.5"/>`).join('');
+  s += rows.filter(r => r[0] >= 12).map(r => `<text class="strong" x="${x(T + r[0])}" y="${y(r[COL.pred]) - 10}" text-anchor="middle">${nf(r[COL.pred])}</text>`).join('');
+  el.innerHTML = s + '</svg>';
+  tooltip(el, f, px => { const h = Math.round((px - f.m.l) / f.iw * (past + 24) + T - past);
+    if (h <= T) { const i = h - T + past, v = hist[i]; return v == null ? null : {x: x(h), y: y(v), html: `${hm(h)} ${dm(h)}<br>PM2.5: <b>${nf(v, 1)}</b>`}; }
+    const r = rows.reduce((a, b) => Math.abs(b[0] - (h - T)) < Math.abs(a[0] - (h - T)) ? b : a);
+    return {x: x(T + r[0]), y: y(r[COL.hi]), html: `Mốc ${r[0]} giờ, ${hm(T + r[0])} ${dm(T + r[0])}<br>Dự báo <b>${nf(r[COL.pred], 1)}</b>, khoảng 80%: ${nf(r[COL.lo], 1)}–${nf(r[COL.hi], 1)}<br>Vượt 55,5: ${pct(r[COL.unh])}`}; });
+}
+
+/* ---------- màn 2: đối chiếu với kỳ test ---------- */
+const R = D.replay, K = R.scale, X = {};                 // số lưu là µg/m³ × K; X.actual, X[h] = {pred, lo, hi, p}; mỗi mảng: điểm × giờ đích
+async function unpack() {
+  let b64 = R.b64;
+  if (!b64) b64 = (await (await fetch('replay.json')).json())[0].b64;
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const buf = await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const size = R.stations.length * R.n; let at = 0;
+  const wide = () => { const a = new Uint16Array(buf, at, size); at += size * 2; return a; };
+  X.actual = wide();
+  for (const h of H) X[h] = {pred: wide(), lo: wide(), hi: wide()};
+  for (const h of H) { X[h].p = new Uint8Array(buf, at, size); at += size; }
+}
+const monthOf = h => { const d = vn(h); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+const city = n => n.replace(/ \(.*/, ''), sameCell = id => D.stations.filter(s => s.series === id);
+const cellNames = id => [...new Set(sameCell(id).map(s => D.stations.filter(o => city(o.name) === city(s.name)).every(o => o.series === id) ? city(s.name) : s.name))];
+const seriesName = id => (sameCell(id).length ? cellNames(id).join(', ') : id) + (cellNames(id).length > 1 ? ': chung một ô lưới' : '');
+function monthStats(si, h) {                             // MAE của từng tháng cho một điểm và một mốc
+  const out = new Map(), base = si * R.n, q = X[h];
+  for (let k = 0; k < R.n; k++) { const i = base + k; if (q.pred[i] === 65535 || X.actual[i] === 65535) continue;
+    const m = monthOf(R.t0 + k); let o = out.get(m); if (!o) out.set(m, o = {m, n: 0, e: 0, first: k, last: k}); o.n++; o.e += Math.abs(q.pred[i] - X.actual[i]) / K; o.last = k; }
+  return [...out.values()].filter(o => o.n >= 48);
+}
+function replay() {
+  if (!X.actual) return;
+  const sid = byId[state.id].series, si = R.stations.indexOf(sid), h = state.h, q = X[h], base = si * R.n, months = monthStats(si, h);
+  $('#pick').value = sid;
+  if (!months.length) { $('#rtitle').textContent = 'Chưa đủ 48 giờ để đối chiếu ở điểm và mốc này.'; for (const id of ['#months', '#rplot', '#rfigs']) $(id).innerHTML = ''; return; }
+  if (!months.some(o => o.m === state.month)) state.month = months.at(-1).m;
+  const top = Math.max(...months.map(o => o.e / o.n)), box = $('#months');
+  box.style.setProperty('--n', months.length); box.style.display = months.length > 1 ? '' : 'none'; $('#mhow').hidden = months.length < 2;
+  box.innerHTML = months.map(o => `<button type="button" data-m="${o.m}" aria-pressed="${o.m === state.month}" aria-label="Tháng ${o.m % 12 + 1}/${Math.floor(o.m / 12)}, MAE ${nf(o.e / o.n, 1)}"><span class="bar"><i style="height:${Math.round(100 * o.e / o.n / top)}%"></i></span><span class="num">${nf(o.e / o.n, innerWidth < 640 ? 0 : 1)}</span><span>T${o.m % 12 + 1}</span></button>`).join('');
+  box.onclick = e => { const b = e.target.closest('button'); if (b) { state.month = +b.dataset.m; replay(); } };
+  const mo = months.find(o => o.m === state.month), n = mo.last - mo.first + 1, rows = [];
+  let e = 0, eb = 0, nb = 0, inside = 0, hit = 0, fake = 0, miss = 0, cnt = 0; const thr = Math.round(100 * D.quality[h].thrCal);
+  for (let j = 0; j < n; j++) { const k = mo.first + j, i = base + k, ok = q.pred[i] !== 65535 && X.actual[i] !== 65535;
+    if (!ok) { rows.push(null); continue; }
+    const a = X.actual[i] / K, p = q.pred[i] / K, lo = q.lo[i] / K, hi = q.hi[i] / K, al = q.p[i] >= thr, ex = a >= 55.5, was = k >= h ? X.actual[i - h] : 65535;
+    rows.push({t: R.t0 + k, a, p, lo, hi, al, ex, pr: q.p[i]}); cnt++; e += Math.abs(a - p); if (was !== 65535) { eb += Math.abs(a - was / K); nb++; } if (a >= lo && a <= hi) inside++; if (al && ex) hit++; else if (al) fake++; else if (ex) miss++; }
+  const title = `Tháng ${state.month % 12 + 1}/${Math.floor(state.month / 12)}, dự báo trước ${h} giờ`;
+  $('#rtitle').textContent = `${cellNames(sid).join(', ') || sid}, ${title.charAt(0).toLowerCase() + title.slice(1)}`;
+  $('#rfigs').innerHTML = [[nf(e / cnt, 1), `µg/m³ là mức model lệch trung bình; giữ nguyên số hiện tại thì lệch ${nf(eb / nb, 1)}`], [pct(inside / cnt), 'số giờ nằm trong khoảng 80%'],
+    [hit + miss ? `${nf(hit)} / ${nf(hit + miss)}` : '0', hit + miss ? 'giờ vượt 55,5 được cảnh báo trước' : 'giờ vượt 55,5 trong tháng này'], [nf(fake), hit + fake ? `giờ báo nhầm, trong ${nf(hit + fake)} giờ model cảnh báo` : 'giờ báo nhầm; model không cảnh báo giờ nào']].map(([a, b]) => `<div><b class="num">${a}</b><span>${b}</span></div>`).join('');
+  drawReplay(rows, mo, title);
+}
+function drawReplay(rows, mo, title) {
+  const el = $('#rplot'), f = frame(el, 390, {l: 40, r: 12, t: 14, b: 86}, title + ': đường dự báo, khoảng 80% và giá trị đã xảy ra'), ok = rows.filter(Boolean);
+  const max = niceMax(Math.max(66, ...ok.map(r => Math.max(r.a, r.hi)))), x = j => f.m.l + f.iw * j / (rows.length - 1), y = v => f.m.t + f.ih * (1 - v / max);
+  let s = f.open + yAxis(f, max, stepFor(max)), run = [], bands = '';
+  const flush = () => { if (run.length > 1) bands += 'M' + run.map(([j, r]) => x(j).toFixed(1) + ' ' + y(r.hi).toFixed(1)).join('L') + 'L' + run.slice().reverse().map(([j, r]) => x(j).toFixed(1) + ' ' + y(r.lo).toFixed(1)).join('L') + 'Z'; run = []; };
+  rows.forEach((r, j) => r ? run.push([j, r]) : flush()); flush();
+  s += `<path d="${bands}" fill="var(--fc2)"/><line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${y(55.5)}" y2="${y(55.5)}" stroke="#59616d" stroke-dasharray="5 4"/><text x="${roomiest(146, f.m.l + 5, f.W - f.m.r, y(55.5) - 3, rows.flatMap((r, j) => r ? [[x(j), y(r.a)], [x(j), y(r.p)]] : []))}" y="${y(55.5) - 5}">55,5: ngưỡng cảnh báo</text>`;
+  const every = f.W > 900 ? 2 : f.W > 560 ? 4 : 7;
+  rows.forEach((r, j) => { const t = R.t0 + mo.first + j, d = vn(t); if (d.getUTCHours() === 0 && (d.getUTCDate() - 1) % every === 0) s += `<line x1="${x(j)}" x2="${x(j)}" y1="${f.m.t + f.ih}" y2="${f.m.t + f.ih + 5}" stroke="#8a93a0"/><text x="${x(j)}" y="${f.m.t + f.ih + 19}" text-anchor="${j ? 'middle' : 'start'}">${dm(t)}</text>`; });
+  s += `<path d="${line(rows.map((r, j) => r && [x(j), y(r.p)]))}" fill="none" stroke="var(--fc)" stroke-width="1.8" stroke-linejoin="round"/><path d="${line(rows.map((r, j) => r && [x(j), y(r.a)]))}" fill="none" stroke="var(--ink)" stroke-width="1.8" stroke-linejoin="round"/>`;
+  const w = f.iw / (rows.length - 1), y1 = f.m.t + f.ih + 34, y2 = y1 + 22;     // hai dải: giờ vượt thật, giờ được cảnh báo
+  const strip = (yy, test, color) => { let out = '', a = -1; for (let j = 0; j <= rows.length; j++) { const on = rows[j] && test(rows[j]); if (on && a < 0) a = j; if (!on && a >= 0) { out += `<rect x="${(x(a) - w / 2).toFixed(1)}" y="${yy}" width="${Math.max(2, (j - a) * w).toFixed(1)}" height="13" fill="${color}"/>`; a = -1; } } return out; };
+  s += `<rect x="${f.m.l}" y="${y1}" width="${f.iw}" height="13" fill="var(--soft)"/><rect x="${f.m.l}" y="${y2}" width="${f.iw}" height="13" fill="var(--soft)"/>`;
+  s += strip(y1, r => r.ex && r.al, 'var(--ink)') + strip(y1, r => r.ex && !r.al, 'var(--miss)') + strip(y2, r => r.al && r.ex, 'var(--fc)') + strip(y2, r => r.al && !r.ex, '#9db9dd');
+  s += '</svg>';
+  el.innerHTML = s + `<div class="key" style="margin-top:2px"><span class="box" style="--c:var(--ink)">Dải trên: giờ vượt 55,5, có báo trước</span><span class="box" style="--c:var(--miss)">bỏ sót</span><span class="box" style="--c:var(--fc)">Dải dưới: giờ model cảnh báo đúng</span><span class="box" style="--c:#9db9dd">báo nhầm</span></div>`;
+  tooltip(el, f, px => { const j = Math.round((px - f.m.l) / f.iw * (rows.length - 1)), r = rows[j]; return r ? {x: x(j), y: y(Math.max(r.a, r.p)), html: `${hm(r.t)} ${dow(r.t)} ${dm(r.t)}<br>Đã xảy ra <b>${nf(r.a, 1)}</b><br>Dự báo <b>${nf(r.p, 1)}</b>, khoảng 80%: ${nf(r.lo, 1)}–${nf(r.hi, 1)}<br>Vượt 55,5: ${r.pr}%${r.al ? ', cảnh báo' : ''}`} : null; });
+}
+
+function liveScores() {                                  // chỉ có khi chạy thật mỗi giờ
+  if (!L || L.past) return;
+  $('#live').hidden = false;
+  $('#ltable').innerHTML = Object.keys(L.scores).length ? '<thead><tr><th>Mốc</th><th>Số dự báo đã chấm</th><th>Dự báo phát ra</th><th>Riêng model</th><th>Riêng CAMS</th><th>Giữ nguyên số hiện tại</th></tr></thead><tbody>'
+    + H.filter(h => L.scores[h]).map(h => { const [n, first, ...rest] = L.scores[h]; return `<tr><td>${h} giờ</td><td>${nf(n)}</td><td><b>${nf(first, 2)}</b></td>${rest.map(v => `<td>${nf(v, 2)}</td>`).join('')}</tr>`; }).join('') + '</tbody>'
+    : '<tbody><tr><td>Chưa có: cần chạy thật khoảng hai ngày.</td></tr></tbody>';
+}
+
+/* ---------- màn 3: độ tin cậy ---------- */
+const best = t => Math.min(t.mae_persistence, t.mae_samehour), gain = h => 1 - D.quality[h].test.mae / best(D.quality[h].test);
+function quality() {
+  const g = H.map(gain);
+  $('#t3').textContent = Math.min(...g) > 0 ? `Model sai ít hơn cách đoán đơn giản tốt nhất ${nf(100 * Math.min(...g))}–${nf(100 * Math.max(...g))}%` : 'Có mốc model chưa hơn cách đoán đơn giản';
+  $('#s3').textContent = `Chấm trên kỳ test từ ${utcDay(D.run.testStart)} đến ${utcDay(D.run.testEnd)}: hơn ${nf(Math.floor(Math.min(...H.map(h => D.quality[h].test.n)) / 1000) * 1000)} cặp dự báo và thực tế cho mỗi mốc. Model chỉ học dữ liệu trước ${utcDay(D.run.trainUntil)}${D.run.trainUntil === D.run.calStart ? '' : `; ngưỡng cảnh báo${D.run.online ? '' : ' và khoảng dự báo'} chọn trên kỳ từ ${utcDay(D.run.calStart)} đến trước ${utcDay(D.run.testStart)}`}${D.run.online ? `. Khoảng dự báo lấy từ sai số ở cùng giờ trong ${D.run.online.range_days} ngày trước đó` : ''}. Kỳ test không dùng để chọn đặc trưng, tham số hay ngưỡng.${L && !L.past ? ' Khi chạy thật, số liệu của vài giờ gần nhất còn là số tạm nên sai số khác các bảng này; điểm thật nằm cuối màn Đối chiếu thực tế.' : ''}`;
+  $('#score').innerHTML = '<thead><tr><th>Mốc</th><th>MAE model</th><th>Giữ nguyên</th><th>Cùng giờ 7 ngày</th><th>Tốt hơn</th><th>Khoảng 80% chứa</th><th>Precision</th><th>Recall</th></tr></thead><tbody>'
+    + H.map(h => { const m = D.quality[h].test, a = m.alert_prob; return `<tr data-h="${h}"><td>${h} giờ</td><td><b>${nf(m.mae, 2)}</b></td><td>${nf(m.mae_persistence, 2)}</td><td>${nf(m.mae_samehour, 2)}</td><td>${pct(gain(h))}</td><td>${pct(m.coverage80)}</td><td>${a.precision == null ? '–' : pct(a.precision)}</td><td>${a.recall == null ? '–' : pct(a.recall)}</td></tr>`; }).join('') + '</tbody>';
+  versus(); drawMae(); detail();
+}
+function versus() {                                      // cùng những giờ của kỳ test, bản trước và bản này
+  const C = D.compare; if (!C) return;
+  const now = h => D.quality[h].test, old = h => C.test[h], less = h => 1 - now(h).mae / old(h).mae, cuts = H.map(less);
+  $('#versus').hidden = false;
+  $('#vtitle').textContent = Math.min(...cuts) > 0 ? `Bản này sai ít hơn ${C.name} ${nf(100 * Math.min(...cuts), 1)}–${nf(100 * Math.max(...cuts), 1)}%` : `So với ${C.name}`;
+  $('#vhow').textContent = 'Hai bản chấm trên cùng những giờ như nhau. Mỗi ô: bản trước → bản này. F1 gộp precision và recall thành một điểm, càng gần 1 càng tốt.';
+  const f1 = t => { const a = t.alert_prob; return 2 * a.precision * a.recall / (a.precision + a.recall); }, pair = (a, b) => `<span style="color:var(--mute)">${a} →</span> <b>${b}</b>`;
+  $('#vtable').innerHTML = '<thead><tr><th>Mốc</th><th>MAE, µg/m³</th><th>Giảm</th><th>MAE lúc vượt 55,5</th><th>Độ rộng khoảng 80%</th><th>Precision</th><th>Recall</th><th>F1</th></tr></thead><tbody>'
+    + H.map(h => { const a = old(h), b = now(h); return `<tr><td>${h} giờ</td><td>${pair(nf(a.mae, 2), nf(b.mae, 2))}</td><td>${pct(less(h), 1)}</td><td>${pair(nf(a.mae_high, 1), nf(b.mae_high, 1))}</td><td>${pair(nf(a.width80, 1), nf(b.width80, 1))}</td><td>${pair(pct(a.alert_prob.precision), pct(b.alert_prob.precision))}</td><td>${pair(pct(a.alert_prob.recall), pct(b.alert_prob.recall))}</td><td>${pair(nf(f1(a), 2), nf(f1(b), 2))}</td></tr>`; }).join('') + '</tbody>';
+}
+function drawMae() {
+  const el = $('#mplot'), f = frame(el, 280, {l: 34, r: 118, t: 16, b: 30}, 'MAE của model và hai cách đoán đơn giản theo mốc dự báo'), get = k => H.map(h => D.quality[h].test[k]);
+  const L = [['mae_persistence', 'Giữ nguyên số', 'hiện tại', '#7b8491', '6 4'], ['mae_samehour', 'Mức cùng giờ', '7 ngày qua', '#7b8491', '2 4'], ['mae', 'Model', '', 'var(--fc)', '']];
+  const max = Math.ceil(Math.max(...L.flatMap(l => get(l[0]))) / 5) * 5, x = i => f.m.l + f.iw * (H.length > 1 ? i / (H.length - 1) : .5), y = v => f.m.t + f.ih * (1 - v / max);
+  let s = f.open + yAxis(f, max, 5) + H.map((h, i) => `<text x="${x(i)}" y="${f.H - 8}" text-anchor="middle">${h} giờ</text>`).join('');
+  const ends = L.map(l => ({l, y: y(get(l[0]).at(-1))})).sort((a, b) => a.y - b.y); ends.forEach((e, i) => { if (i) e.y = Math.max(e.y, ends[i - 1].y + (ends[i - 1].l[2] ? 34 : 18)); });
+  for (const l of L) { const v = get(l[0]); s += `<path d="${line(v.map((q, i) => [x(i), y(q)]))}" fill="none" stroke="${l[3]}" stroke-width="${l[4] ? 2 : 3}" stroke-dasharray="${l[4]}"/>`; if (!l[4]) s += v.map((q, i) => `<circle cx="${x(i)}" cy="${y(q)}" r="4.5" fill="${l[3]}" stroke="#fff" stroke-width="1.5"/><text class="strong" x="${x(i) + (i ? 0 : 8)}" y="${y(q) + (i ? 20 : 14)}" text-anchor="${i === v.length - 1 ? 'end' : i ? 'middle' : 'start'}">${nf(q, 1)}</text>`).join(''); }
+  s += ends.map(e => `<text x="${f.W - f.m.r + 12}" y="${e.y + 4}" class="${e.l[4] ? '' : 'strong'}">${e.l[1]}${e.l[2] ? `<tspan x="${f.W - f.m.r + 12}" dy="15">${e.l[2]}</tspan>` : ''}</text>`).join('');
+  el.innerHTML = s + '</svg>';
+}
+function detail() {
+  const h = state.h, q = D.quality[h];
+  document.querySelectorAll('#score tr[data-h]').forEach(tr => tr.classList.toggle('on', +tr.dataset.h === h));
+  const big = q.rel.filter(r => r[2] >= 50), off = big.map(r => r[1] - r[0]), worst = off.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a, 0);
+  $('#reltitle').textContent = Math.abs(worst) < .05 ? 'Model nói bao nhiêu phần trăm thì đúng bấy nhiêu' : `Model nói hơi ${worst > 0 ? 'thấp' : 'cao'}: lệch nhiều nhất ${nf(100 * Math.abs(worst))} điểm phần trăm`;
+  drawRel(q);
+  state.thr = Math.round(100 * q.thrCal); $('#thr').value = state.thr; histogram(h); threshold();
+  const top = q.impGroups[0][1];
+  $('#groups').innerHTML = q.impGroups.map(([g, v]) => `<div><span>${esc(g)}</span><span class="t"><i style="width:${100 * v / top}%"></i></span><b>${pct(v)}</b></div>`).join('');
+  $('#top').textContent = 'Năm thông tin dùng nhiều nhất: ' + q.imp.slice(0, 5).map(([f, v]) => `${f.charAt(0).toLowerCase() === f.charAt(0) || /^(PM|NO|SO|CO|O₃|CAMS)/.test(f) ? f : f.charAt(0).toLowerCase() + f.slice(1)} (${pct(v)})`).join('; ') + '.';
+  $('#bytitle').textContent = `Sai số của từng điểm, mốc ${h} giờ`;
+  const rows = Object.entries(q.points).sort((a, b) => b[1][0] - a[1][0]), m = Math.max(...rows.map(r => Math.max(r[1][0], r[1][1])));
+  $('#bypoint').innerHTML = rows.map(([id, r]) => `<div title="MAE ${nf(r[0], 2)}; giữ nguyên ${nf(r[1], 2)}; khoảng 80% chứa ${pct(r[3])}"><span>${esc(cellNames(id).join(', ') || id)}</span><span class="t"><i style="width:${100 * r[0] / m}%"></i><u style="left:${100 * r[1] / m}%"></u></span><b>${nf(r[0], 1)}</b></div>`).join('');
+}
+function drawRel(q) {
+  const el = $('#relplot'), f = frame(el, 300, {l: 46, r: 14, t: 10, b: 42}, 'Xác suất model nói và tần suất xảy ra thật'), x = v => f.m.l + f.iw * v, y = v => f.m.t + f.ih * (1 - v);
+  const most = Math.max(...q.rel.map(r => r[2])), pts = q.rel.filter(r => r[2] >= 10);
+  let s = f.open + yAxis(f, 1, .25, v => nf(100 * v) + '%') + [0, .25, .5, .75, 1].map(v => `<text x="${x(v)}" y="${f.m.t + f.ih + 18}" text-anchor="${v === 1 ? 'end' : v ? 'middle' : 'start'}">${nf(100 * v)}%</text>`).join('');
+  s += `<text x="${x(.5)}" y="${f.H - 5}" text-anchor="middle">model nói khả năng vượt 55,5</text><text x="${f.m.l + 6}" y="${f.m.t + 14}">thực tế vượt</text><line x1="${x(0)}" y1="${y(0)}" x2="${x(1)}" y2="${y(1)}" stroke="#7b8491" stroke-dasharray="5 4"/>`;
+  s += `<path d="${line(pts.map(r => [x(r[0]), y(r[1])]))}" fill="none" stroke="var(--fc)" stroke-width="2"/>` + pts.map(r => `<circle cx="${x(r[0])}" cy="${y(r[1])}" r="${(4 + 5 * Math.sqrt(r[2] / most)).toFixed(1)}" fill="var(--fc)" stroke="#fff" stroke-width="1.5"/>`).join('');
+  el.innerHTML = s + '</svg>';
+  tooltip(el, f, px => { const v = (px - f.m.l) / f.iw, r = pts.reduce((a, b) => Math.abs(b[0] - v) < Math.abs(a[0] - v) ? b : a); return {x: x(r[0]), y: y(r[1]), html: `Model nói ${pct(r[0])}<br>Thực tế vượt <b>${pct(r[1])}</b><br>${nf(r[2])} giờ`}; });
+}
+let hist = null;                                         // số giờ theo từng mức xác suất: vượt thật / không vượt
+function histogram(h) { hist = null; if (!X.actual) return; const q = X[h], yes = new Float64Array(101), no = new Float64Array(101);
+  for (let i = 0; i < q.p.length; i++) if (q.p[i] !== 255 && X.actual[i] !== 65535) (X.actual[i] >= 55.5 * K ? yes : no)[q.p[i]]++;
+  const tp = new Float64Array(102), fp = new Float64Array(102); for (let k = 100; k >= 0; k--) { tp[k] = tp[k + 1] + yes[k]; fp[k] = fp[k + 1] + no[k]; } hist = {tp, fp, all: tp[0]}; }
+function threshold() {
+  const q = D.quality[state.h], own = Math.round(100 * q.thrCal), k = state.thr;
+  $('#thrl').textContent = `Ngưỡng: ${k}%` + (k === own ? ' (mức chọn trên kỳ hiệu chỉnh)' : ` (kỳ hiệu chỉnh chọn ${own}%)`);
+  if (!hist) return;
+  if (!hist.all) { $('#trio').innerHTML = '<div style="grid-column:1/-1"><span>Không có giờ nào vượt 55,5 trong các ngày đang xem.</span></div>'; $('#prplot').innerHTML = ''; return; }
+  const tp = hist.tp[k], fp = hist.fp[k], rec = tp / hist.all, pre = tp / (tp + fp);
+  $('#trio').innerHTML = [[pct(pre), `cảnh báo đúng (precision); ${nf(fp)} giờ báo nhầm`], [pct(rec), `giờ ô nhiễm được báo trước (recall); ${nf(hist.all - tp)} giờ bỏ sót`], [nf(2 * pre * rec / (pre + rec), 2), 'điểm F1, gộp cả hai']].map(([a, b]) => `<div><b class="num">${a}</b><span>${b}</span></div>`).join('');
+  const el = $('#prplot'), f = frame(el, 170, {l: 46, r: 74, t: 10, b: 24}, 'Precision và recall theo ngưỡng'), x = v => f.m.l + f.iw * (v - 5) / 85, y = v => f.m.t + f.ih * (1 - v), A = [], B = [];
+  for (let v = 5; v <= 90; v++) { const a = hist.tp[v], b = hist.fp[v]; A.push(a + b >= 20 ? [x(v), y(a / (a + b))] : null); B.push([x(v), y(a / hist.all)]); }
+  const ya = (A.findLast(Boolean) || [0, 0])[1], yb = B.at(-1)[1];
+  el.innerHTML = f.open + yAxis(f, 1, .5, v => nf(100 * v) + '%') + [5, 25, 50, 75, 90].map(v => `<text x="${x(v)}" y="${f.H - 5}" text-anchor="middle">${v}%</text>`).join('') + `<line x1="${x(k)}" x2="${x(k)}" y1="${f.m.t}" y2="${f.m.t + f.ih}" stroke="var(--ink)" stroke-width="2"/><path d="${line(A)}" fill="none" stroke="var(--fc)" stroke-width="2.5"/><path d="${line(B)}" fill="none" stroke="#7b8491" stroke-width="2.5"/><text class="strong" x="${f.W - f.m.r + 8}" y="${ya + 5}">precision</text><text x="${f.W - f.m.r + 8}" y="${yb + 5}">recall</text></svg>`;
+}
+
+/* ---------- khung trang ---------- */
+const VIEWS = ['du-bao', 'doi-chieu', 'do-tin-cay'];
+function show(v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : VIEWS[0]) {
+  for (const id of VIEWS) document.getElementById(id).classList.toggle('on', id === v);
+  document.querySelectorAll('nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  scrollTo(0, 0); draw(v);
+}
+$('nav').onclick = e => {                                // tự đổi màn: trong khung nhúng của Colab, link #… sẽ mở nhầm trang ngoài
+  const a = e.target.closest('a'); if (!a) return;
+  e.preventDefault(); show(a.getAttribute('href').slice(1));
+  try { history.pushState(null, '', a.getAttribute('href')); } catch { /* khung nhúng không cho đổi địa chỉ */ }
+};
+function draw(v = document.querySelector('main section.on').id) { if (v === VIEWS[0]) point(); else if (v === VIEWS[1]) replay(); else quality(); }
+function segments() { for (const s of ['#seg2', '#seg3']) { $(s).innerHTML = H.map(h => `<button type="button" data-h="${h}" aria-pressed="${h === state.h}">${h} giờ</button>`).join('');
+  $(s).onclick = e => { const b = e.target.closest('button'); if (!b) return; state.h = +b.dataset.h; segments(); draw(); }; } }
+$('#pick').innerHTML = [...new Set(D.stations.map(s => s.region))].map(g => `<optgroup label="${esc(g)}">` + R.stations.filter(id => byId[id] && byId[id].region === g).sort((a, b) => D.stations.findIndex(s => s.series === a) - D.stations.findIndex(s => s.series === b)).map(id => `<option value="${esc(id)}">${esc(seriesName(id))}</option>`).join('') + '</optgroup>').join('');
+$('#pick').onchange = e => { state.id = e.target.value; replay(); };
+$('#thr').oninput = e => { state.thr = +e.target.value; threshold(); };
+if (L) $('#thrhow').textContent = ` Phần này đếm trên các dự báo ${L.days} ngày qua ở màn Đối chiếu.`;
+$('#s2').textContent = L ? `Các dự báo ${L.days} ngày qua đặt cạnh điều đã xảy ra. ${L.past ? 'Tất cả được tính lại sau, bằng số liệu đã chốt.' : `Từ ${hm(L.since)} ngày ${dm(L.since)} là dự báo thật, phát trước khi biết kết quả. Phần trước đó được tính bù bằng số liệu đã chốt nên thường đẹp hơn thực tế.`} “Đã xảy ra” là giá trị CAMS của đúng giờ đó, không phải số đo tại trạm.` : `Đây là bài kiểm tra thật: model chỉ học dữ liệu trước ${utcDay(D.run.trainUntil)}, rồi dự báo từng giờ từ ${utcDay(D.run.testStart)} đến ${utcDay(D.run.testEnd)} mà không được xem trước.${D.run.online ? ` Mỗi dự báo được tự sửa theo mức hay lệch ở cùng giờ trong ${D.run.online.fix_days} ngày trước đó, chỉ tính các dự báo đã biết đúng sai.` : ''} “Đã xảy ra” là giá trị CAMS của đúng giờ đó, không phải số đo tại trạm.`;
+$('#foot').innerHTML = `<p>PM2.5 ở đây là đầu ra của mô hình khí quyển toàn cầu CAMS (Copernicus), ô lưới khoảng 45 km, lấy qua Open-Meteo.com (CC BY 4.0); không phải số đo tại trạm. Vì vậy sai số cho biết model đoán trước CAMS tốt đến đâu, chưa phải so với không khí thật. AQI và các mức màu theo bảng US EPA có hiệu lực từ 6/5/2024, là bảng chung của nhóm.</p>
+ <p>Lần chạy ${esc(D.run.version)}, ${D.run.spark ? 'bắt đầu train' : 'tạo'} lúc ${clockVN(D.run.created)} ngày ${day(D.run.created)}, trên ${nf(D.run.aqRows)} giờ dữ liệu. ${D.run.refit ? 'Model dùng ở màn Dự báo đã được train lại trên toàn bộ dữ liệu, nên không dùng màn đó để chấm điểm.' : L ? 'Màn Dự báo dùng model đã chấm ở màn Độ tin cậy, trộn với dự báo của chính CAMS khi đã có đủ kết quả thật.' : 'Màn Dự báo dùng đúng model đã chấm ở màn Độ tin cậy.'}</p>`;
+heat(); segments(); liveScores(); addEventListener('hashchange', () => show()); show();
+unpack().then(() => draw()).catch(err => { $('#rtitle').textContent = 'Trình duyệt này không mở được phần dữ liệu đối chiếu. Hãy dùng Chrome, Edge, Firefox hoặc Safari bản mới.'; console.error(err); });
+let width = innerWidth, wait; const onResize = () => { if (innerWidth === width) return; width = innerWidth; clearTimeout(wait); wait = setTimeout(() => { const v = document.querySelector('main section.on').id; if (v === VIEWS[0]) drawForecast(); else if (v === VIEWS[1]) replay(); else { drawMae(); drawRel(D.quality[state.h]); threshold(); } }, 120); };
+addEventListener('resize', onResize);
+}
+</script>
+</body>
+</html>
