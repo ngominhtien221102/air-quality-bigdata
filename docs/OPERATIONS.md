@@ -58,6 +58,7 @@ message follows. Without Telegram or email settings, warnings go to `docker logs
 | `stream_lag` | It is more than 20,000 messages behind Kafka |
 | `stations` | A real (not simulated) station has no new reading for 3 hours |
 | `batch` | The last run of a tracked job failed, the last good daily batch is over 26 hours old, or no new readings could be added to the history for an hour |
+| `forecast` | The last PM2.5 forecast is over 3 hours old. If it was started and keeps failing, `batch` reports it |
 | `disk_hdfs`, `disk_host` | Less than 10% free |
 | `hdfs_blocks` | HDFS has lost blocks |
 | `services` | A container in `MONITOR_SERVICES` does not answer |
@@ -68,7 +69,7 @@ The monitor runs on the same laptop, so it cannot warn you when the laptop or Do
 
 ### Track a batch job
 
-The sandbox launcher (`spark/jobs/batch/run.ps1`), `publish_production.py` and the daily batch (`batch-daily`) report by themselves. Put this in front of any other job:
+The sandbox launcher (`spark/jobs/batch/run.ps1`), `publish_production.py`, the daily batch (`batch-daily`) and the hourly forecast (`forecast`) report by themselves. Put this in front of any other job:
 
 ```powershell
 python monitoring/track.py --job baseline -- docker exec aq-spark-master /opt/spark/bin/spark-submit ...
@@ -115,7 +116,7 @@ system, so they need `--yes`.
 | Kibana | `python backup/backup.py restore kibana --yes` | Stops. `--overwrite` replaces the objects |
 
 After losing everything: set up `.env`, start the stack, restore the four parts, then start `speed-layer`,
-`live-fetcher` and `batch-daily`. The speed layer has no checkpoint then, so windows and alerts continue with new
+`live-fetcher`, `batch-daily` and `forecast`. The speed layer has no checkpoint then, so windows and alerts continue with new
 messages only. Live readings that Kafka still holds are saved to HDFS again, and the batch job ignores the repeats.
 
 ## Tests
