@@ -25,13 +25,15 @@ air-quality-infra/
 ├── sql/
 │   └── init_tables.sql    # Script khởi tạo 4 bảng PostgreSQL (cloud dùng chung)
 ├── scripts/
-│   ├── es_init.py         # Khởi tạo Basic Auth + 3 ES Index Templates (geo_point, replicas=0)
+│   ├── es_init.py         # Khởi tạo Basic Auth + 4 ES Index Templates (geo_point, replicas=0)
 │   ├── init_pg.py         # Khởi tạo / migrate 4 bảng PostgreSQL an toàn từ .env
 │   └── healthcheck.ps1    # Kiểm tra Liveness + Readiness theo profile
 ├── spark/jobs/            # Đặt các file .py PySpark (mount read-only vào /opt/spark-jobs)
 │   ├── es_sink.py         # Module ghi chung Spark -> ES _bulk HTTP (batching + retry)
+│   ├── ml/                # Dự báo PM2.5 mỗi giờ, 1–24 giờ tới (xem spark/jobs/ml/README.md)
 │   └── smoke_test.py      # Smoke test hạ tầng cô lập theo run_id
-├── kibana/                # Dashboard "Chất lượng không khí" (tự nhập khi bật Kibana)
+├── models/                # Model dự báo đã train
+├── kibana/                # Dashboard "Chất lượng không khí" và "Dự báo PM2.5" (tự nhập khi bật Kibana)
 ├── monitoring/, backup/   # Giám sát và sao lưu, xem docs/OPERATIONS.md
 ├── notebooks/             # Đặt notebook EDA / MLlib (mount vào JupyterLab)
 └── data/                  # Đặt dữ liệu mẫu cục bộ (mount vào /opt/data)
@@ -57,12 +59,12 @@ python scripts/init_pg.py
 ```powershell
 docker compose --profile all up -d --force-recreate es-init kafka-init spark-ivy-init
 ```
-Các service chạy nền chỉ đọc code lúc khởi động, nên sau khi pull cần tạo lại (đang bật giám sát thì thêm `ops-monitor`):
+Các service chạy nền chỉ đọc code lúc khởi động, nên sau khi pull cần tạo lại (đang bật giám sát thì thêm `ops-monitor`, đang chạy dự báo thì thêm `forecast`):
 ```powershell
 docker compose up -d --force-recreate speed-layer live-fetcher batch-daily
 ```
 
-* Profile `all` gồm **12 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`, `kibana-init`) — **không bao gồm** `yarn`, `jupyter` và 3 service chạy nền `speed-layer`, `live-fetcher`, `batch-daily` (bật riêng: `docker compose up -d speed-layer live-fetcher batch-daily`).
+* Profile `all` gồm **12 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`, `kibana-init`) — **không bao gồm** `yarn`, `jupyter` và 4 service chạy nền `speed-layer`, `live-fetcher`, `batch-daily`, `forecast` (bật riêng: `docker compose up -d speed-layer live-fetcher batch-daily forecast`).
 * Mọi cổng mở ra máy Host đều chỉ lắng nghe trên **`127.0.0.1`** (an toàn khi chạy demo trên mạng công cộng).
 * Đường chạy đã kiểm chứng chính thức: **Windows 10/11 + Docker Desktop (WSL2) + PowerShell**.
 
@@ -182,6 +184,9 @@ docker compose up -d speed-layer live-fetcher batch-daily
 # 4d. Xuất dữ liệu đã làm sạch ra dataset/ (Parquet, đưa lên Git được)
 python spark/jobs/batch/export_dataset.py
 
+# 4e. Dự báo PM2.5 mỗi giờ, vào index aqi_forecast và dashboard "Dự báo PM2.5" (lần đầu mất vài phút để build image; tốn khoảng 0,5 GB RAM)
+docker compose up -d forecast
+
 # 5. Kéo API thời gian thực một lần bằng tay (không cần nếu live-fetcher đang chạy) -> Kafka raw.aq & raw.wx
 python ingestion/fetch_realtime_api.py --scope vn --once --record-state
 
@@ -230,6 +235,8 @@ docker exec -it aq-namenode hdfs dfs -put -f /opt/data/openmeteo/aq/*.jsonl /dat
 ## 7. Dashboard Kibana
 
 Mở http://localhost:5601, vào **Dashboards**, chọn **Chất lượng không khí**: bản đồ trạm theo mức AQI, PM2.5 realtime, so sánh hiện tại với lịch sử theo giờ, heatmap Giờ x Thứ, lịch sử theo quốc gia và cảnh báo. Lọc theo quốc gia, thành phố, dữ liệu giả lập ở đầu trang; mặc định chỉ hiện dữ liệu thật (`false`), khi demo simulator thì bỏ lọc hoặc chọn `true`. Khoảng thời gian chỉ áp dụng cho dữ liệu realtime và cảnh báo; các biểu đồ lịch sử luôn dùng toàn bộ dữ liệu Batch và có thêm số đo mới mỗi 15 phút.
+
+Dashboard **Dự báo PM2.5** có dự báo mới nhất cho 20 điểm ở Việt Nam, bản đồ theo mốc 1–24 giờ, dự báo đặt cạnh thực tế, sai số của model so với dự báo của chính CAMS, và cảnh báo sắp tới. Cần service `forecast` đang chạy; sai số có số sau khoảng một ngày.
 
 Dashboard tự nhập khi bật Kibana lần đầu và không ghi đè phần nhóm đã sửa. Muốn lấy lại bản trong Git:
 ```powershell
