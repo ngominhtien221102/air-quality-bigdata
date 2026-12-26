@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Idempotent Elasticsearch initializer:
 1. Sets kibana_system password using RFC-8259 JSON serialization (safe for any special chars).
-2. Installs geo_point & date index templates for aqi_batch_*, aqi_rt_*, alerts/alerts-*.
+2. Installs geo_point & date index templates for aqi_batch_*, aqi_rt_*, alerts/alerts-*, aqi_forecast(_latest).
 3. Inspects existing indices per-index for incompatible 'location' mappings.
 """
 
@@ -143,6 +143,31 @@ def main():
                         "aqi": {"type": "integer"},
                         "is_simulated": {"type": "boolean"},
                         "message": {"type": "text"},
+                    }
+                }
+            },
+        },
+        # forecast_live.py adds the other fields when it creates the two indices
+        "aqi_forecast_tpl": {
+            "index_patterns": ["aqi_forecast", "aqi_forecast_latest"],
+            "template": {
+                "settings": {
+                    "number_of_shards": 1,
+                    "number_of_replicas": 0,
+                },
+                "mappings": {
+                    "properties": {
+                        "forecast_id": {"type": "keyword"},
+                        "station_id": {"type": "keyword"},
+                        "country": {"type": "keyword"},
+                        "city": {"type": "keyword"},
+                        "location": {"type": "geo_point"},
+                        "issued_at": {"type": "date"},
+                        "target_time": {"type": "date"},
+                        "horizon_h": {"type": "integer"},
+                        "pm25_pred": {"type": "double"},
+                        "pm25_actual": {"type": "double"},
+                        "is_simulated": {"type": "boolean"},
                     }
                 }
             },

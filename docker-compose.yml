@@ -9,6 +9,7 @@
 #   spark   : Spark 3.5.3 Standalone (1 Master + 1 Worker)
 #   jupyter : JupyterLab PySpark 3.5.3 (cho EDA va MLlib)
 #   serving : Elasticsearch 8.17 + auto-init Basic Auth + Kibana 8.17 (khong Logstash)
+#   ml      : Du bao PM2.5 moi gio (docker compose up -d forecast)
 #   all     : Full Lambda stack (hdfs + kafka + spark + serving), gon nhe cho demo
 # =============================================================================
 
@@ -459,6 +460,31 @@ services:
     depends_on:
       spark-worker:
         condition: service_healthy
+      datanode:
+        condition: service_healthy
+      es-init:
+        condition: service_completed_successfully
+    networks:
+      - bigdata-net
+
+  forecast:
+    build: ./spark/jobs/ml
+    container_name: aq-forecast
+    profiles: ["ml"]
+    restart: unless-stopped
+    init: true
+    command: ["python", "-u", "/app/spark/jobs/ml/forecast_live.py"]
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      FORECAST_MINUTE: ${FORECAST_MINUTE:-5}
+    volumes:
+      - ./spark/jobs:/app/spark/jobs:ro
+      - ./ingestion:/app/ingestion:ro
+      - ./models:/app/models:ro
+      - ./dataset:/app/dataset:ro
+      - ./data:/app/data
+    mem_limit: 1g
+    depends_on:
       datanode:
         condition: service_healthy
       es-init:
