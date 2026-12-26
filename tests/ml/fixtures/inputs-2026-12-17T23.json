@@ -1,0 +1,23 @@
+{
+ "pm25": 2025027.5,
+ "pm10": 2189899.1,
+ "no2": 1646069.4,
+ "o3": 5691837.0,
+ "so2": 1560137.6,
+ "co": 44862.4,
+ "temp_c": 2121399.3,
+ "humidity_pct": 6412131.0,
+ "wind_speed_ms": 190759.6,
+ "wind_dir_deg": 14022516.0,
+ "precip_mm": 24619.6,
+ "temp_c_day1": 2105380.9,
+ "humidity_pct_day1": 6617208.0,
+ "wind_speed_ms_day1": 183256.9,
+ "wind_dir_deg_day1": 14477528.0,
+ "precip_mm_day1": 27102.4,
+ "temp_c_day2": 2098870.6,
+ "humidity_pct_day2": 6682857.0,
+ "wind_speed_ms_day2": 181978.7,
+ "wind_dir_deg_day2": 14412359.0,
+ "precip_mm_day2": 27244.9
+}
