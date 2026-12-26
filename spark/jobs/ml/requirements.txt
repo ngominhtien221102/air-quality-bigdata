@@ -1,0 +1,5 @@
+numpy>=2.0,<3
+pandas>=2.2,<4
+pyarrow>=17
+lightgbm>=4.5,<5
+scikit-learn>=1.5; sys_platform == "win32"

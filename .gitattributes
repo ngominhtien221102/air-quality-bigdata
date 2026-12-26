@@ -1,2 +1,5 @@
 *.sh text eol=lf
 *.parquet binary
+*.npz binary
+*.gz binary
+*.bat text eol=crlf
