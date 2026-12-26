@@ -134,7 +134,8 @@ Do **Speed Layer (C)** phát ra khi phát hiện bất thường:
 | `hdfs://namenode:9000/data/parquet/baseline/` | Không phân vùng (bảng nhỏ) | Bản sao bảng `station_baseline` trên HDFS |
 | `hdfs://namenode:9000/data/iceberg/<catalog>/` | `country`, tháng của `event_time` | Thử nghiệm: bản sao Iceberg của `aq` và `wx`, catalog ở PostgreSQL. Không job nào đọc |
 | `hdfs://namenode:9000/checkpoints/speed_aq/` | Tự động quản lý bởi Spark | Checkpoint cho Spark Structured Streaming |
-| `hdfs://namenode:9000/models/pm25_forecast/` | Theo phiên bản model | Model Spark MLlib (GBT/RF) đã train |
+| `hdfs://namenode:9000/data/forecast/` | `date=YYYY-MM-DD/HH.jsonl` (giờ phát hành, UTC) | Dự báo PM2.5 đúng như lúc phát hành, không sửa về sau. Mỗi dòng một document như index `aqi_forecast` |
+| `hdfs://namenode:9000/models/pm25_forecast/` | Theo phiên bản model | `lgbm-<ngày>/`: model đang dự báo mỗi giờ, chép từ `models/` trong Git. Phiên bản khác: model Spark MLlib (GBT/RF) đã train |
 
 ### 4.1. Dữ liệu live (`live_aq`, `live_wx`)
 
@@ -159,9 +160,9 @@ Script khởi tạo đầy đủ nằm tại [sql/init_tables.sql](../sql/init_t
 
 ---
 
-## 6. Hợp đồng Elasticsearch Indices (B, C ghi → D vẽ Kibana)
+## 6. Hợp đồng Elasticsearch Indices (B, C, E ghi → D vẽ Kibana)
 
-> **Tự động cài sẵn Mapping `geo_point`:** Container `es-init` trong `docker-compose.yml` tự động đăng ký 3 Index Template (`aqi_batch_hourly_tpl`, `aqi_rt_5m_tpl`, `alerts_tpl`) trước khi Kibana khởi động, đảm bảo trường `location` luôn được map đúng kiểu **`geo_point`** và các trường thời gian map kiểu **`date`** ngay từ lần ghi đầu tiên.
+> **Tự động cài sẵn Mapping `geo_point`:** Container `es-init` trong `docker-compose.yml` tự động đăng ký 4 Index Template (`aqi_batch_hourly_tpl`, `aqi_rt_5m_tpl`, `alerts_tpl`, `aqi_forecast_tpl`) trước khi Kibana khởi động, đảm bảo trường `location` luôn được map đúng kiểu **`geo_point`** và các trường thời gian map kiểu **`date`** ngay từ lần ghi đầu tiên.
 >
 > **Lưu ý nếu dùng lại volume `es_data` cũ:** Index template chỉ áp dụng cho index **tạo mới**. Nếu đã có index cũ tạo từ trước với `location` kiểu `object`, `es-init` sẽ in cảnh báo; khi đó kiểm tra bằng `GET /<index>/_mapping/field/location` và chỉ cần reindex sang index mới (hoặc xoá index test cũ) nếu `type` khác `geo_point`.
 
@@ -170,10 +171,32 @@ Script khởi tạo đầy đủ nằm tại [sql/init_tables.sql](../sql/init_t
 | `aqi_batch_hourly` (alias) | **B (Batch)** | Trỏ tới bản mới nhất `aqi_batch_hourly_v<thời gian>_<mã>`; Batch ghi xong bản mới rồi mới chuyển alias. Thống kê lịch sử theo `(station_id, hour_ts)` cho chuỗi thời gian & Heatmap Giờ × Thứ. Trường `location` phải map kiểu **`geo_point`**. |
 | `aqi_rt_5m` | **C (Speed)** | Trung bình cửa sổ 5 phút gần nhất cho đường Realtime & Bản đồ AQI hiện tại. Dùng `_id = "{station_id}_{window_start}"` để upsert an toàn. |
 | `alerts` | **C (Speed)** | Danh sách cảnh báo mới nhất cho bảng Alerts trên Kibana. Dùng `_id = alert_id`. |
+| `aqi_forecast` | **E (ML)** | Mọi dự báo PM2.5: mỗi trạm × mốc × giờ phát hành một document, `_id = forecast_id = "{station_id}_{issued_at}_h{horizon_h}"`. Khi giờ đích đã qua, chính document đó được điền thực tế (mục 6.1). |
+| `aqi_forecast_latest` | **E (ML)** | Chỉ dự báo mới nhất, luôn 100 document (20 trạm × 5 mốc), `_id = "{station_id}_h{horizon_h}"`. Cùng các trường với `aqi_forecast`. |
 
 **Quy tắc gộp Batch View & Realtime View trên Kibana** (dashboard "Chất lượng không khí", tạo bởi `kibana/build_dashboard.py`)**:**
 * Biểu đồ chuỗi thời gian vẽ **2 lớp (layers)**: đường trung bình lịch sử lấy từ `aqi_batch_hourly`, đường hiện tại chồng lên từ `aqi_rt_5m`.
 * Bản đồ trạm hiện tại lấy bản ghi mới nhất theo từng `station_id` từ `aqi_rt_5m` (fallback sang `aqi_batch_hourly` cho các trạm ASEAN chỉ có dữ liệu lịch sử).
+
+### 6.1. Các trường của `aqi_forecast` và `aqi_forecast_latest`
+
+Do `spark/jobs/ml/forecast_live.py` ghi mỗi giờ, cho 20 điểm Open-Meteo ở Việt Nam.
+
+| Trường | Ý nghĩa |
+| --- | --- |
+| `station_id`, `station_name`, `country`, `city`, `region`, `source`, `location` | Như các index khác; `location` là `geo_point` |
+| `issued_at`, `target_time` | Giờ phát hành và giờ được dự báo (UTC). Data view dùng `target_time` |
+| `horizon_h`, `horizon` | Mốc: 1, 3, 6, 12, 24; dạng chữ `"+06 giờ"` để xếp đúng thứ tự trên biểu đồ |
+| `pm25_now`, `pm25_pred` | PM2.5 lúc phát hành và PM2.5 dự báo (µg/m³) |
+| `pm25_lo80`, `pm25_hi80`, `pm25_lo90`, `pm25_hi90` | Khoảng dự báo 80% và 90% |
+| `p_usg`, `p_unhealthy` | Xác suất PM2.5 ≥ 35.5 và ≥ 55.5 |
+| `alert_unhealthy` | `true` khi `p_unhealthy` tới ngưỡng cảnh báo của mốc đó. Đây là dự báo, không ghi vào index `alerts` |
+| `aqi_pred`, `aqi_level_pred` | AQI và mức của `pm25_pred`, theo bảng ở mục 2 |
+| `pm25_model`, `pm25_cams`, `cams_share` | Hai phần của `pm25_pred`: dự báo của riêng model, dự báo của chính CAMS cho giờ đích (lấy ở lúc phát hành), và CAMS chiếm bao nhiêu phần (0–1) |
+| `pm25_actual` | Thực tế; `null` khi giờ đích chưa tới. Có thể còn đổi trong 24 giờ đầu |
+| `abs_error`, `abs_error_model`, `abs_error_cams`, `abs_error_now`, `in_range80` | Sai số của `pm25_pred`, của riêng model, của riêng CAMS, của cách "giữ nguyên số hiện tại"; thực tế có nằm trong khoảng 80% không (0/1). Chỉ có sau giờ đích 24 giờ, khi số thực tế đã chốt |
+| `is_replay` | `true`: dự báo được tính bù cho một giờ đã qua. Khi chấm điểm, chỉ dùng `false` |
+| `model_version`, `model_name`, `is_simulated` | Phiên bản và loại model; `is_simulated` luôn `false` |
 
 ---
 

@@ -6,6 +6,7 @@ Số liệu theo giờ của 26 địa điểm, từ tháng 11/2024: 20 điểm 
 |---|---|
 | `aq/YYYY-MM.parquet` | Chất lượng không khí |
 | `wx/YYYY-MM.parquet` | Thời tiết, chỉ có những tháng đủ mọi giờ |
+| `model/` | Phần thêm cho model dự báo PM2.5, chỉ 20 điểm ở Việt Nam (xem dưới) |
 
 Đây là số liệu mô hình của Open-Meteo, không phải số đo từ trạm quan trắc. File của tháng mới nhất chưa đủ cả tháng.
 
@@ -41,6 +42,18 @@ Giống `/data/parquet/aq` và `/data/parquet/wx` trong HDFS.
 | `conflicts` | Số chỉ số có nhiều giá trị khác nhau cho cùng một giờ, đã lấy trung bình |
 | `temp_c`, `humidity_pct`, `wind_speed_ms`, `wind_dir_deg`, `precip_mm` | °C, %, m/s, độ, mm |
 | `source`, `event_id`, `year`, `month` | Nguồn, mã bản ghi, năm và tháng (UTC) |
+
+## Thư mục `model/`
+
+| File | Nội dung |
+|---|---|
+| `aq-2024`, `wx-2024` | Chất lượng không khí và thời tiết tháng 1–10/2024, trước khi `aq/` và `wx/` bắt đầu |
+| `wx-2026-12` | Thời tiết 1–18/12/2026 |
+| `wxf-2024`, `wxf-2025`, `wxf-2026` | Thời tiết **đã được dự báo từ trước** cho từng giờ, đến 18/12/2026: cột `_day1` là bản dự báo trước 24 giờ, `_day2` trước 48 giờ. Lấy từ Previous Runs API của Open-Meteo |
+
+Có `aq/`, `wx/` và `model/` là đủ để học lại model dự báo: `python spark/jobs/ml/pm25_lightgbm.py`. Tên cột và đơn vị như bảng trên.
+
+Xuất thêm tháng mới vào `aq/` và `wx/` thì model vẫn chạy bình thường: giờ nào có ở cả `wx/` và `model/`, nó dùng bản trong `model/`, là bản đã dùng để chấm điểm.
 
 ## Đưa lịch sử này vào pipeline trên máy mình
 

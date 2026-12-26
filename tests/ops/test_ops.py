@@ -165,6 +165,29 @@ class DailyBatchTest(unittest.TestCase):
         self.assertEqual(self.problem(1, failed=True), "The last run failed: batch-daily")
 
 
+class ForecastTest(unittest.TestCase):
+    def problems(self, last_good_hours, failed=False):
+        def latest(metric, group=None, within=monitor.FRESH, value=None, where=None):
+            if metric == "httpcheck.status":
+                return {"": (1, 0)}
+            if metric != "aq.batch.success":
+                return {}
+            if failed and value is None:
+                return {"forecast": (0, 60)}
+            return {"forecast": (1, last_good_hours * 3600)} if last_good_hours * 3600 < within else {}
+
+        with mock.patch.object(monitor, "latest", latest), mock.patch.object(monitor, "STARTED", time.time() - 7200):
+            return monitor.evaluate()
+
+    def test_late_or_failed(self):
+        self.assertNotIn("forecast", self.problems(2))
+        self.assertIn("4 hours old", self.problems(4)["forecast"])
+        self.assertNotIn("forecast", self.problems(24 * 15))
+        failing = self.problems(4, failed=True)
+        self.assertEqual(failing["batch"], "The last run failed: forecast")
+        self.assertNotIn("forecast", failing)
+
+
 class RepositoryTest(unittest.TestCase):
     def repository(self, repo, password="p"):
         with mock.patch.dict(os.environ, BACKUP_REPOSITORY=repo, RESTIC_PASSWORD=password):

@@ -161,12 +161,16 @@ def evaluate():
             problems["hdfs_blocks"] = f"HDFS has lost {missing:.0f} blocks. Some files cannot be read; restore from backup."
 
     broken = sorted(job for job, (ok, _) in latest("aq.batch.success", "job", DAY).items() if ok == 0)
-    daily = latest("aq.batch.success", "job", 14 * DAY, value=1).get("batch-daily")
+    last_good = latest("aq.batch.success", "job", 14 * DAY, value=1)
+    daily, forecast = last_good.get("batch-daily"), last_good.get("forecast")
     if broken:
         problems["batch"] = "The last run failed: " + ", ".join(broken)
     elif daily and daily[1] > 26 * 3600 and time.time() - STARTED > 3600:
         problems["batch"] = (f"The last good daily batch is {daily[1] / 3600:.0f} hours old. "
                              "Check the aq-batch-daily container.")
+    if forecast and forecast[1] > 3 * 3600 and "forecast" not in broken and time.time() - STARTED > 3600:
+        problems["forecast"] = (f"The last PM2.5 forecast is {forecast[1] / 3600:.0f} hours old. "
+                                "Check the aq-forecast container.")
 
     last_backup = latest("aq.backup.success", within=14 * DAY).get("")
     if last_backup:
