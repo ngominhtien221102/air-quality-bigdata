@@ -115,8 +115,9 @@ system, so they need `--yes`.
 | Elasticsearch | `python backup/backup.py restore elastic --yes` | Stops. Use `--target old-` to restore as `old-alerts` and so on |
 | Kibana | `python backup/backup.py restore kibana --yes` | Stops. `--overwrite` replaces the objects |
 
-After losing everything: set up `.env`, start the stack, restore the four parts, then start `speed-layer`,
-`live-fetcher`, `batch-daily` and `forecast`. The speed layer has no checkpoint then, so windows and alerts continue with new
+After losing everything: set up `.env`, delete `data/state` if it is still there, start the stack, stop `speed-layer`,
+`live-fetcher` and `batch-daily`, restore the four parts, then start those three again, and `forecast` if you use it.
+The speed layer has no checkpoint then, so windows and alerts continue with new
 messages only. Live readings that Kafka still holds are saved to HDFS again, and the batch job ignores the repeats.
 
 ## Tests

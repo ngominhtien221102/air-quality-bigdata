@@ -78,9 +78,18 @@ docker compose up -d live-fetcher
 docker compose logs -f live-fetcher
 ```
 
+Tắt rồi bật lại thì nó đọc mốc trong `data/state/live_fetcher.json` và lấy bù các giờ bị thiếu (tối đa 7 ngày). Các giờ được gửi theo thứ tự cũ trước mới sau cho tất cả trạm, để Speed không coi là đến muộn. Những giờ đã qua mà vượt ngưỡng vẫn sinh cảnh báo.
+
 > **Về 20 trạm:** danh sách nằm trong [ingestion/stations_catalog.py](../../../ingestion/stations_catalog.py), chia Bắc 7, Trung 6, Nam 7, có đủ các thành phố đề yêu cầu (Hà Nội, Hải Phòng, Bắc Ninh, Đà Nẵng, Huế, TP.HCM, Bình Dương, Cần Thơ).
 
-**Gửi dữ liệu giả lập** (mở thêm 1 terminal; 50 tin/giây, chạy liên tục, có cài sẵn tin ô nhiễm tăng vọt và tin cảm biến lỗi)
+**Gửi dữ liệu giả lập** (50 tin/giây, chạy liên tục, có cài sẵn tin ô nhiễm tăng vọt và tin cảm biến lỗi)
+
+```bash
+docker compose up -d simulator      # bật khi demo
+docker compose stop simulator       # tắt
+```
+
+Hoặc chạy trong terminal để tự đổi tham số:
 
 ```bash
 python ingestion/iot_simulator.py --rate 50 --max-events 0 --inject-spike --inject-fault
