@@ -10,7 +10,10 @@
 #   jupyter : JupyterLab PySpark 3.5.3 (cho EDA va MLlib)
 #   serving : Elasticsearch 8.17 + auto-init Basic Auth + Kibana 8.17 (khong Logstash)
 #   ml      : Du bao PM2.5 moi gio (docker compose up -d forecast)
-#   all     : Full Lambda stack (hdfs + kafka + spark + serving), gon nhe cho demo
+#   speed   : Speed Layer + live-fetcher (lay API that moi 15 phut)
+#   batch   : Batch tu dong moi ngay
+#   all     : Full Lambda stack (hdfs + kafka + spark + serving + speed + batch)
+#   demo    : Simulator ban du lieu gia, KHONG nam trong all: docker compose up -d simulator
 # =============================================================================
 
 services:
@@ -372,7 +375,7 @@ services:
     image: apache/spark:3.5.3-python3
     container_name: aq-speed-layer
     hostname: speed-layer
-    profiles: ["speed"]
+    profiles: ["speed", "all"]
     restart: unless-stopped
     command:
       - /opt/spark/bin/spark-submit
@@ -418,7 +421,7 @@ services:
   live-fetcher:
     image: python:3.12-alpine
     container_name: aq-live-fetcher
-    profiles: ["speed"]
+    profiles: ["speed", "all"]
     restart: unless-stopped
     init: true
     working_dir: /app
@@ -429,11 +432,43 @@ services:
         python -c "import kafka" 2>/dev/null
         || pip install --quiet --no-cache-dir --root-user-action=ignore --disable-pip-version-check kafka-python-ng==2.2.3
         && exec python -u ingestion/fetch_realtime_api.py --bootstrap kafka:9092 --scope vn --interval 900
+        --state-file /app/data/state/live_fetcher.json
     environment:
       WAQI_TOKEN: ${WAQI_TOKEN:-}
     volumes:
       - ./ingestion:/app/ingestion:ro
       - ./spark/jobs:/app/spark/jobs:ro
+      - ./data/state:/app/data/state
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    networks:
+      - bigdata-net
+
+  simulator:
+    image: python:3.12-alpine
+    container_name: aq-simulator
+    profiles: ["demo"]
+    restart: on-failure
+    init: true
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - >-
+        python -c "import kafka" 2>/dev/null
+        || pip install --quiet --no-cache-dir --root-user-action=ignore --disable-pip-version-check kafka-python-ng==2.2.3
+        && exec python -u ingestion/iot_simulator.py --bootstrap kafka:9092 --rate ${SIM_RATE:-50} --max-events 0
+        --inject-spike --inject-fault
+    volumes:
+      - ./ingestion:/app/ingestion:ro
+      - ./tests/fixtures:/app/tests/fixtures:ro
+      - ./data:/app/data:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
     depends_on:
       kafka-init:
         condition: service_completed_successfully
@@ -443,7 +478,7 @@ services:
   batch-daily:
     image: apache/spark:3.5.3-python3
     container_name: aq-batch-daily
-    profiles: ["batch"]
+    profiles: ["batch", "all"]
     restart: unless-stopped
     init: true
     command: ["python3", "/app/spark/jobs/batch/daily.py"]
