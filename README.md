@@ -64,16 +64,28 @@ Các service chạy nền chỉ đọc code lúc khởi động, nên sau khi pu
 docker compose up -d --force-recreate speed-layer live-fetcher batch-daily
 ```
 
-* Profile `all` gồm **12 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`, `kibana-init`) — **không bao gồm** `yarn`, `jupyter` và 4 service chạy nền `speed-layer`, `live-fetcher`, `batch-daily`, `forecast` (bật riêng: `docker compose up -d speed-layer live-fetcher batch-daily forecast`).
+* Profile `all` gồm **15 service** (`namenode`, `datanode`, `kafka`, `kafka-init`, `kafka-ui`, `spark-ivy-init`, `spark-master`, `spark-worker`, `elasticsearch`, `es-init`, `kibana`, `kibana-init`, `speed-layer`, `live-fetcher`, `batch-daily`) — **không bao gồm** `yarn`, `jupyter`, `forecast` (dự báo PM2.5, cần build image: `docker compose up -d forecast`) và `simulator` (dữ liệu giả, chỉ bật khi demo: `docker compose up -d simulator`).
 * Mọi cổng mở ra máy Host đều chỉ lắng nghe trên **`127.0.0.1`** (an toàn khi chạy demo trên mạng công cộng).
 * Đường chạy đã kiểm chứng chính thức: **Windows 10/11 + Docker Desktop (WSL2) + PowerShell**.
 
 File `.env` đã đặt sẵn `COMPOSE_PROFILES=all`, nên muốn bật full stack chỉ cần gõ ngắn gọn:
 ```powershell
-docker compose up -d     # Bật toàn bộ cụm Lambda (hdfs + kafka + spark + serving)
+docker compose up -d     # Bật toàn bộ: hạ tầng + Speed + lấy API + Batch hằng ngày
 docker compose stop      # Tắt (giữ nguyên dữ liệu)
 docker compose ps        # Xem trạng thái healthy/unhealthy
 ```
+
+**Tắt rồi bật lại:**
+
+| Luồng | Checkpoint nằm ở | Khi bật lại |
+| --- | --- | --- |
+| `speed-layer` | HDFS `/checkpoints/` | Đọc tiếp Kafka từ chỗ dừng. Kafka giữ tin 7 ngày, tắt lâu hơn thì mất phần tin cũ |
+| `live-fetcher` | `data/state/live_fetcher.json` | Lấy bù các giờ bị thiếu của từng trạm, tối đa 7 ngày |
+| `batch-daily` | `/tmp` trong container | Nhớ là hôm nay đã chạy. Tạo lại container thì chạy thêm một lần, không mất dữ liệu |
+
+* Checkpoint của máy nào nằm ở máy đó, vì Kafka và HDFS cũng riêng từng máy. Không chép `data/state/` cho nhau.
+* Số đo lấy bù đi qua Speed như bình thường: có trên biểu đồ realtime đúng giờ đo, và sinh cảnh báo cho cả những giờ đã qua. Tắt vài ngày thì lúc bật lại Kafka `alerts` nhận một loạt cảnh báo cũ; `window_start` là giờ đo, `detected_at` là lúc phát hiện.
+* Sau khi `down -v` thì xoá luôn `data/state/live_fetcher.json`, để bắt đầu lại từ đầu cùng với Kafka.
 
 Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (bằng `--profile` hoặc sửa `COMPOSE_PROFILES` trong `.env`):
 
@@ -82,10 +94,10 @@ Hoặc mỗi thành viên chỉ bật đúng `profile` phần mình đang làm (
 | **A (Ingestion)** | Kafka KRaft + Kafka UI | `docker compose --profile kafka up -d` |
 | **B (Batch - Spark)** | HDFS + Spark | `docker compose --profile hdfs --profile spark up -d` |
 | **B (Batch - MapReduce)** | HDFS + YARN + HistoryServer | `docker compose --profile yarn up -d` |
-| **C (Speed)** | HDFS (checkpoint) + Kafka + Spark + ES/Kibana | `docker compose --profile hdfs --profile kafka --profile spark --profile serving up -d` *(tương đương `--profile all`)* |
+| **C (Speed)** | HDFS (checkpoint) + Kafka + Spark + ES/Kibana | `docker compose --profile hdfs --profile kafka --profile spark --profile serving up -d` |
 | **D (Serving)** | Elasticsearch + Kibana | `docker compose --profile serving up -d` |
 | **E (EDA & ML)** | HDFS + Spark + JupyterLab | `docker compose --profile hdfs --profile spark --profile jupyter up -d` |
-| **Demo toàn hệ thống** | Full Lambda (`hdfs` + `kafka` + `spark` + `serving`) | `docker compose --profile all up -d` |
+| **Demo toàn hệ thống** | Full Lambda (`hdfs` + `kafka` + `spark` + `serving` + `speed` + `batch`) | `docker compose --profile all up -d` |
 
 > **Dừng mà vẫn giữ dữ liệu (HDFS, Kafka, Elasticsearch):**
 > ```powershell
@@ -178,7 +190,7 @@ python ingestion/upload_to_hdfs.py
 python spark/jobs/batch/publish_production.py
 python spark/jobs/batch/publish_production.py --confirm-complete
 
-# 4c. Chạy nền, tự khởi động lại khi lỗi: Speed Layer, lấy API thời gian thực mỗi 15 phút, Batch lúc 07:30 mỗi ngày (số đo mới vào biểu đồ lịch sử mỗi 15 phút)
+# 4c. Đã bật sẵn trong profile all, tự khởi động lại khi lỗi: Speed Layer, lấy API thời gian thực mỗi 15 phút, Batch lúc 07:30 mỗi ngày (số đo mới vào biểu đồ lịch sử mỗi 15 phút)
 docker compose up -d speed-layer live-fetcher batch-daily
 
 # 4d. Xuất dữ liệu đã làm sạch ra dataset/ (Parquet, đưa lên Git được)
@@ -192,6 +204,9 @@ python ingestion/fetch_realtime_api.py --scope vn --once --record-state
 
 # 6. Bật IoT Replay Simulator bắn dữ liệu thật vào Kafka raw.aq (+ cài sẵn sự cố để demo Speed Layer)
 python ingestion/iot_simulator.py --rate 20 --max-events 200 --inject-spike --inject-fault
+# hoặc chạy nền liên tục 50 tin/giây (đổi bằng SIM_RATE trong .env)
+docker compose up -d simulator
+docker compose stop simulator
 ```
 
 **Lưu ý khi chạy song song Batch và Speed trên cùng Spark Worker (4 cores / 3 GiB):**

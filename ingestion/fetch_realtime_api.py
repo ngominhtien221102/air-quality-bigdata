@@ -7,8 +7,11 @@
 Delivery & dedup rules (SCHEMA_CONTRACT section 7):
   - A record is sent only if its event_time is newer than the cursor of (source, station);
     Open-Meteo "current" changes hourly, so polling more often does not resend the same hour.
-  - The cursor (in memory, and in PostgreSQL `ingest_state` with --record-state) advances
-    ONLY for records Kafka acknowledged (future.get() succeeded).
+  - The cursor (in memory, in a local file with --state-file, and in PostgreSQL `ingest_state`
+    with --record-state) advances ONLY for records Kafka acknowledged (future.get() succeeded).
+  - If the cursor is more than one hour behind, the missing Open-Meteo hours (up to 7 days) are
+    sent first, oldest to newest. If they cannot be fetched or delivered, the cursor stays put
+    and the next cycle tries again.
   - A failing station/API is logged and skipped; it never stops the polling loop.
     With --once the exit code is 1 if anything failed.
 
@@ -42,6 +45,9 @@ from ingestion.normalizer import (  # noqa: E402
 from ingestion.stations_catalog import ASEAN_BENCHMARK_CITIES, VIETNAM_CITIES  # noqa: E402
 from spark.jobs.otel_lite import Telemetry
 
+AQ_FIELDS = "pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide"
+WX_FIELDS = "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation"
+MAX_BACKFILL = dt.timedelta(days=7)
 AQ_CURRENT_BASE = "https://air-quality-api.open-meteo.com/v1/air-quality"
 WX_CURRENT_BASE = "https://api.open-meteo.com/v1/forecast"
 WAQI_GEO_BASE = "https://api.waqi.info/feed"
@@ -83,15 +89,46 @@ def to_utc_iso(ts_str: str) -> str:
     return dt.datetime.fromisoformat(ts_str).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def parse_utc(ts: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def fetch_hours(base: str, fields: str, station: dict, after: str, before: str) -> tuple:
+    """Hourly rows strictly between two event times, oldest first, plus their units."""
+    first = max(parse_utc(after), parse_utc(before) - MAX_BACKFILL)
+    params = urllib.parse.urlencode({
+        "latitude": station["lat"],
+        "longitude": station["lon"],
+        "hourly": fields,
+        "start_date": f"{first:%Y-%m-%d}",
+        "end_date": before[:10],
+        "timezone": "UTC",
+    })
+    resp = fetch_json(f"{base}?{params}")
+    hourly = resp["hourly"]
+    rows = [dict(zip(hourly, values)) for values in zip(*hourly.values())]
+    # The API also returns forecast hours, so the upper bound matters.
+    return ([row for row in rows if first < parse_utc(to_utc_iso(row["time"])) < parse_utc(before)],
+            resp.get("hourly_units", {}))
+
+
 def fetch_openmeteo_current_aq(station: dict) -> dict:
     params = urllib.parse.urlencode({
         "latitude": station["lat"],
         "longitude": station["lon"],
-        "current": "pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide",
+        "current": AQ_FIELDS,
         "timezone": "UTC",
     })
     resp = fetch_json(f"{AQ_CURRENT_BASE}?{params}")
-    cur = resp.get("current", {})
+    return build_aq(station, resp.get("current", {}))
+
+
+def fetch_openmeteo_missed_aq(station: dict, after: str, before: str) -> list:
+    rows, _ = fetch_hours(AQ_CURRENT_BASE, AQ_FIELDS, station, after, before)
+    return [rec for rec in (build_aq(station, row) for row in rows) if rec]
+
+
+def build_aq(station: dict, cur: dict) -> dict:
     pm25 = cur.get("pm2_5")
     if pm25 is None:
         return {}
@@ -125,14 +162,21 @@ def fetch_openmeteo_current_wx(station: dict) -> dict:
     params = urllib.parse.urlencode({
         "latitude": station["lat"],
         "longitude": station["lon"],
-        "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation",
+        "current": WX_FIELDS,
         "timezone": "UTC",
     })
     resp = fetch_json(f"{WX_CURRENT_BASE}?{params}")
-    cur = resp.get("current", {})
+    return build_wx(station, resp.get("current", {}), resp.get("current_units", {}))
+
+
+def fetch_openmeteo_missed_wx(station: dict, after: str, before: str) -> list:
+    rows, units = fetch_hours(WX_CURRENT_BASE, WX_FIELDS, station, after, before)
+    return [rec for rec in (build_wx(station, row, units) for row in rows) if rec]
+
+
+def build_wx(station: dict, cur: dict, units: dict) -> dict:
     if not cur:
         return {}
-    units = resp.get("current_units", {})
     wind_is_kmh = units.get("wind_speed_10m", "km/h").lower() in ("km/h", "kmh")
     raw_wind = cur.get("wind_speed_10m")
     wind_ms = kmh_to_ms(raw_wind) if wind_is_kmh else raw_wind
@@ -236,6 +280,23 @@ def load_cursors_pg() -> dict:
         conn.close()
 
 
+def load_cursors_file(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    cursors = {}
+    for name, event_time in json.loads(path.read_text(encoding="utf-8")).items():
+        parse_utc(event_time)
+        cursors[tuple(name.split("|", 1))] = event_time
+    return cursors
+
+
+def save_cursors_file(path: Path, cursors: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fresh = path.with_suffix(".tmp")
+    fresh.write_text(json.dumps({"|".join(key): cursors[key] for key in sorted(cursors)}, indent=1), encoding="utf-8")
+    os.replace(fresh, path)
+
+
 # Cursor source names written to ingest_state (one cursor per source x station).
 REALTIME_SOURCES = ("open_meteo_rt_aq", "open_meteo_rt_wx", "waqi_rt_aq")
 
@@ -245,14 +306,21 @@ FETCHERS = (
     ("open_meteo_rt_wx", "raw.wx", fetch_openmeteo_current_wx, "city"),
 )
 
+# WAQI has no history API, so only Open-Meteo hours can be recovered.
+MISSED = {"open_meteo_rt_aq": fetch_openmeteo_missed_aq, "open_meteo_rt_wx": fetch_openmeteo_missed_wx}
 
-def run_cycle(stations: list, producer, waqi_token: str, dry_run: bool, record_state: bool, cursors: dict) -> int:
+
+def run_cycle(stations: list, producer, waqi_token: str, dry_run: bool, record_state: bool, cursors: dict,
+              state_file: Path = None) -> int:
     """Fetch every station once, send only records newer than the cursor, advance the
     cursor only for records Kafka acknowledged. `cursors` is updated in place.
     Returns the number of failures (fetch errors + undelivered messages)."""
     counts = {"raw.aq": 0, "raw.wx": 0}
     skipped = 0
     failures = 0
+    recovered = 0
+    held = set()  # cursors that must not move: an older hour is still missing
+    ready = []  # (topic, cursor_key, Kafka key, record)
     pending = []  # (future, topic, cursor_key, event_time)
 
     for s in stations:
@@ -274,18 +342,40 @@ def run_cycle(stations: list, producer, waqi_token: str, dry_run: bool, record_s
             if last is not None and rec["event_time"] <= last:
                 skipped += 1  # same hour already delivered -> do not resend
                 continue
+            records = [rec]
+            if (last is not None and source in MISSED
+                    and parse_utc(rec["event_time"]) - parse_utc(last) > dt.timedelta(hours=1)):
+                try:
+                    missed = MISSED[source](s, last, rec["event_time"])
+                    recovered += len(missed)
+                    records = missed + records
+                except Exception as exc:
+                    failures += 1
+                    held.add(cursor_key)
+                    print(f"  [WARN] {source} missed hours since {last} not fetched for {s['station_id']}, "
+                          f"trying again next cycle: {exc}", file=sys.stderr)
             if dry_run:
-                counts[topic] += 1
+                counts[topic] += len(records)
                 continue
-            try:
-                future = producer.send(topic, key=rec[key_field], value=rec)
-            except Exception as exc:
-                failures += 1
-                print(f"  [WARN] send to {topic} failed for {s['station_id']}: {exc}", file=sys.stderr)
-                continue
-            pending.append((future, topic, cursor_key, rec["event_time"]))
+            ready += [(topic, cursor_key, item[key_field], item) for item in records]
 
         time.sleep(0.1)
+
+    # Oldest hour first across all stations: sending station by station would move the Speed
+    # Layer watermark to the newest hour and make the other stations' missed hours too late.
+    unsent = set()
+    for topic, cursor_key, key, item in sorted(ready, key=lambda entry: entry[3]["event_time"]):
+        if cursor_key in unsent:
+            continue
+        try:
+            future = producer.send(topic, key=key, value=item)
+        except Exception as exc:
+            failures += 1
+            held.add(cursor_key)
+            unsent.add(cursor_key)
+            print(f"  [WARN] send to {topic} failed for {cursor_key[1]}: {exc}", file=sys.stderr)
+            continue
+        pending.append((future, topic, cursor_key, item["event_time"]))
 
     delivered_rows = []
     if pending:
@@ -295,12 +385,22 @@ def run_cycle(stations: list, producer, waqi_token: str, dry_run: bool, record_s
                 future.get(timeout=30)
             except Exception as exc:
                 failures += 1
+                held.add(cursor_key)
                 print(f"  [WARN] delivery to {topic} failed for {cursor_key[1]}: {exc}", file=sys.stderr)
                 continue
             counts[topic] += 1
+            if cursor_key in held:
+                continue
             if event_time > cursors.get(cursor_key, ""):
                 cursors[cursor_key] = event_time
             delivered_rows.append((cursor_key[0], cursor_key[1], event_time, 1))
+
+    if state_file and delivered_rows:
+        try:
+            save_cursors_file(state_file, cursors)
+        except OSError as exc:
+            failures += 1
+            print(f"  [WARN] {state_file} not written (Kafka data is delivered): {exc}", file=sys.stderr)
 
     if record_state and delivered_rows:
         try:
@@ -312,7 +412,7 @@ def run_cycle(stations: list, producer, waqi_token: str, dry_run: bool, record_s
     now_lbl = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     print(
         f"[{now_lbl}] Realtime cycle done: raw.aq={counts['raw.aq']}, raw.wx={counts['raw.wx']}, "
-        f"skipped_unchanged={skipped}, failures={failures}" + (" (dry-run)" if dry_run else "")
+        f"recovered_hours={recovered}, skipped_unchanged={skipped}, failures={failures}" + (" (dry-run)" if dry_run else "")
     )
     if not dry_run:
         telemetry = Telemetry("live-fetcher")
@@ -331,6 +431,7 @@ def main() -> None:
     parser.add_argument("--interval", type=int, default=1800, help="Polling interval in seconds (default: 1800s)")
     parser.add_argument("--dry-run", action="store_true", help="Fetch APIs without sending to Kafka or DB")
     parser.add_argument("--record-state", action="store_true", help="Update PostgreSQL ingest_state after flush")
+    parser.add_argument("--state-file", type=Path, help="Keep the cursors in this local file, to resume after a restart")
     args = parser.parse_args()
 
     stations = []
@@ -358,10 +459,17 @@ def main() -> None:
     # Cursors live in memory across cycles; with --record-state they are also seeded from
     # and persisted to PostgreSQL so a restarted process does not resend the same hour.
     cursors = {}
+    if args.state_file and not args.dry_run:
+        try:
+            cursors = load_cursors_file(args.state_file)
+            print(f"Loaded {len(cursors)} cursors from {args.state_file}.")
+        except (OSError, ValueError, AttributeError, TypeError) as exc:
+            print(f"WARNING: could not read {args.state_file}, starting with empty cursors: {exc}", file=sys.stderr)
     if args.record_state and not args.dry_run:
         try:
-            cursors = load_cursors_pg()
-            print(f"Loaded {len(cursors)} cursors from ingest_state.")
+            found = load_cursors_pg()
+            print(f"Loaded {len(found)} cursors from ingest_state.")
+            cursors = {**found, **cursors}  # the local file describes this machine's Kafka
         except Exception as exc:
             print(f"WARNING: could not read ingest_state, starting with empty cursors: {exc}", file=sys.stderr)
 
@@ -369,7 +477,8 @@ def main() -> None:
     try:
         while True:
             try:
-                failures = run_cycle(stations, producer, waqi_token, args.dry_run, args.record_state, cursors)
+                failures = run_cycle(stations, producer, waqi_token, args.dry_run, args.record_state, cursors,
+                                     args.state_file)
             except Exception as exc:  # keep polling even if a whole cycle breaks
                 failures = 1
                 print(f"[ERROR] Realtime cycle aborted: {exc}", file=sys.stderr)
