@@ -152,9 +152,16 @@ class Sandbox:
 
 
 class Production(Sandbox):
-    def __init__(self):
+    def __init__(self, *, keep_versions=False):
         super().__init__()
+        self.keep_versions = keep_versions
         self._name = f"{ALIAS}_v{datetime.now(timezone.utc):%Y%m%d%H%M%S}_{uuid.uuid4().hex[:8]}"
+
+    def cleanup(self):
+        if not self.keep_versions:
+            super().cleanup()
+        elif self._owner:
+            print("retained unpublished index", self.name, flush=True)
 
     @staticmethod
     def current():
@@ -191,6 +198,8 @@ class Production(Sandbox):
             raise RuntimeError("alias change not confirmed")
         self._owner = None
         print("activated", self.name, count, "documents, previous", old, flush=True)
+        if self.keep_versions:
+            return
         for name in request("GET", "/" + ALIAS + "_v*/_settings"):
             if re.fullmatch(VERSION, name) and name not in (self.name, old):
                 request("DELETE", "/" + name)

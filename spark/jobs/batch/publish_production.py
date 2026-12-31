@@ -248,11 +248,15 @@ def main():
     cli.add_argument("--allow-missing-source", action="store_true",
                      help="publish months where a source has no data at all, e.g. a station that did not exist yet")
     cli.add_argument("--allow-shrink", action="store_true", help="accept fewer rows than the published version")
+    cli.add_argument("--keep-es-versions", action="store_true", help="retain all ES versions, including failed builds")
     cli.add_argument("--cores", type=int, choices=[1, 2], default=2)
     args = cli.parse_args()
 
     plan, remote = load_plan(args.data, INSIDE or args.confirm_complete)
     plan["only_changed"] = args.only_changed
+    plan["keep_es_versions"] = args.keep_es_versions or (ROOT / "data/state/keep-es-versions").is_file()
+    if plan["keep_es_versions"]:
+        print("ES retention: keep all versions", flush=True)
     if args.periods:
         chosen = set(args.periods.split(","))
         unknown = chosen - {p for _, p, _ in plan["partitions"]}

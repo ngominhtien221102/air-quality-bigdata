@@ -35,9 +35,9 @@ def published(spark, table):
     return found
 
 
-def publish_hourly(spark, allow_shrink):
+def publish_hourly(spark, allow_shrink, keep_versions=False):
     groups = hourly.aggregate(spark.read.parquet(job.ROOT + "/parquet/aq")).persist()
-    index = Production()
+    index = Production(keep_versions=keep_versions)
     try:
         stats = hourly.validate(groups)
         print("quality", stats, flush=True)
@@ -79,7 +79,7 @@ def run(spark, plan, allow_shrink=False):
     if unchanged:
         print("SKIP", unchanged, "months without new rows", flush=True)
     step("baseline", lambda: Publisher(spark).publish(plan["scope"], confirm=True))
-    step("hourly", lambda: publish_hourly(spark, allow_shrink))
+    step("hourly", lambda: publish_hourly(spark, allow_shrink, plan.get("keep_es_versions", False)))
     print("PASS batch published in", round(sum(times.values()), 1), "s", flush=True)
 
 

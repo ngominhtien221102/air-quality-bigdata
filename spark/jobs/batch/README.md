@@ -98,6 +98,7 @@ python spark/jobs/batch/publish_production.py --confirm-complete    # publish
 - `--only-changed` bỏ qua tháng có số dòng đã publish khớp với raw. Cách này chỉ so số dòng, nên khi tải lại dữ liệu để sửa giá trị thì chạy không có tùy chọn này.
 - Lỗi giữa chừng: sửa rồi chạy lại. Phần đã publish vẫn dùng được. Log Spark ở `data/batch-logs/`.
 - **Rollback:** bản Parquet cũ nằm ở `/data/batch/backup/`, `/data/batch/wx/backup/`, `/data/batch/baseline/backup/`. Elasticsearch giữ lại một phiên bản trước; đổi alias `aqi_batch_hourly` về phiên bản đó.
+- **Giữ mọi phiên bản Elasticsearch** bằng `--keep-es-versions` khi chạy thủ công. Nếu có tệp `data/state/keep-es-versions` trên máy, cả lệnh thủ công và Batch Daily đều bật chế độ này. Khi đó cả index chưa hoàn thành cũng được giữ lại. Kiểm tra dung lượng và theo dõi số phiên bản. Các kiểm tra trước khi chuyển alias vẫn áp dụng.
 - Lệnh này không ghi PostgreSQL. Nạp baseline vào PostgreSQL: xem [baseline](../../../docs/batch/baseline.md).
 
 ### 4.1. Chạy tự động mỗi ngày

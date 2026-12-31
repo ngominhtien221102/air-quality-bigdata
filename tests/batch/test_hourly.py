@@ -69,6 +69,24 @@ class HourlyTests(unittest.TestCase):
                                                {"add": {"index": index.name, "alias": es.ALIAS}}]}),
             ("DELETE", "/" + older, None)])
 
+    def test_keep_versions_does_not_delete_on_failure_or_success(self):
+        index = es.Production(keep_versions=True)
+        index._owner = "me"
+        old = "aqi_batch_hourly_v20240101000000_0123abcd"
+        with patch.object(index, "verify_owner"), patch.object(index, "current", return_value=old), \
+                patch.object(es, "request") as request, patch("builtins.print"):
+            request.side_effect = [{"count": 4}, {"count": 5}]
+            with self.assertRaisesRegex(RuntimeError, "current one 5"):
+                index.activate(4)
+            index.cleanup()
+            self.assertTrue(all(c.args[0] == "GET" for c in request.call_args_list))
+            request.reset_mock()
+            request.side_effect = [{"count": 6}, {"count": 5}, {"acknowledged": True}]
+            index.activate(6)
+            index.cleanup()
+            self.assertEqual([c.args[0] for c in request.call_args_list], ["GET", "GET", "POST"])
+            self.assertEqual(request.call_args.args[1], "/_aliases")
+
     def test_partial_bulk(self):
         name = es.Sandbox().name
         pairs = [("a", {}), ("b", {})]
