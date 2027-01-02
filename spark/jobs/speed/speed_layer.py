@@ -156,7 +156,7 @@ def classify(parsed: DataFrame, countries, future_tolerance_min: int = 10) -> Da
         | 6 | pm25 and aqi both missing               | no_measurement       | dropped (counted)   |
         | 7 | event_time 09:00, kafka_ts 08:00:02     | future_event_time    | dropped (counted)   |
         |   | (more than 10 min ahead)                |                      |                     |
-        | 8 | pm25 = -5 (or > 1000)                   | sensor_fault         | speed_sensor_fault  |
+        | 8 | pm25 = -5 (or > 1000)                   | sensor_fault         | speed_sensor_fault* |
         | - | pm25 = 82.4, all fields valid           | ok                   | speed_aq_real / _sim|
         | - | pm25 = 245 (spike, still valid)         | ok                   | speed_aq_real / _sim|
         +---+-----------------------------------------+----------------------+---------------------+
@@ -286,7 +286,13 @@ def fault_aggregate(bad: DataFrame, watermark: str, window: str) -> DataFrame:
                  F.max("pm25").alias("bad_max"))
             .select(F.col("w.start").alias("window_start"), F.col("w.end").alias("window_end"),
                     "station_id", "is_simulated", "country", "city", "lat", "lon", "n_bad", "bad_min", "bad_max"))
- 
+
+
+def fault_windows(raw: DataFrame, countries, is_simulated: bool, watermark: str, window: str) -> DataFrame:
+    bad = (classify(parse(raw), countries)
+           .where((F.col("reason") == "sensor_fault") & (F.col("is_simulated") == F.lit(is_simulated))))
+    return fault_aggregate(bad, watermark, window)
+
 
 # 4. Baseline
 class BaselineCache:
@@ -376,6 +382,7 @@ def make_window_handler(name: str, args, baseline: BaselineCache, es: EsClient, 
         now = dt.datetime.now(dt.timezone.utc)
         base = baseline.get()
         dashboard_docs, alerts = [], []  # dashboard_docs -> ES aqi_rt_5m (Kibana), alerts -> Kafka alerts
+        windows = []
         for r in rows:
             w = r.asDict()
             w["aqi"] = rules.window_aqi(w["pm25"], w["aqi_reported"])
@@ -399,20 +406,24 @@ def make_window_handler(name: str, args, baseline: BaselineCache, es: EsClient, 
                 "is_simulated": bool(w["is_simulated"]),
             })
             alerts.extend(rules.evaluate_window(w, b, now, args.sim_id_suffix))
+            windows.append(w)
         es.bulk(args.rt_index, dashboard_docs, "doc_id")
+        history = es.mget(args.rt_index, {i for w in windows for i in rules.previous_hour_ids(w)},
+                          ["pm25", "pm25_min", "pm25_max"])
+        alerts.extend(a for a in (rules.stuck_hours_alert(w, history, now) for w in windows) if a)
         log(f"{name} batch {batch_id}: {len(dashboard_docs)} windows -> ES {args.rt_index}, {len(alerts)} alert candidates")
         publisher.publish(alerts, name, batch_id)
     return handle
 
 
-def make_fault_handler(args, publisher: AlertPublisher):
+def make_fault_handler(name: str, args, publisher: AlertPublisher):
     def handle(df: DataFrame, batch_id: int):
         rows = df.collect()
         if not rows:
             return
         now = dt.datetime.now(dt.timezone.utc)
         alerts = [rules.fault_alert(r.asDict(), now, args.sim_id_suffix) for r in rows]
-        publisher.publish(alerts, "speed_sensor_fault", batch_id)
+        publisher.publish(alerts, name, batch_id)
     return handle
 
 
@@ -568,12 +579,11 @@ def main(argv=None):
                 .option("checkpointLocation", checkpoint(name))
                 .trigger(processingTime=args.trigger).start())
 
-    def fault_query():
-        bad = classify(parse(source()), args.countries).where(F.col("reason") == "sensor_fault")
-        return (fault_aggregate(bad, args.watermark, args.window)
-                .writeStream.queryName("speed_sensor_fault").outputMode("update")
-                .foreachBatch(make_fault_handler(args, publisher))
-                .option("checkpointLocation", checkpoint("speed_sensor_fault"))
+    def fault_query(name, is_sim, watermark):
+        return (fault_windows(source(), args.countries, is_sim, watermark, args.window)
+                .writeStream.queryName(name).outputMode("update")
+                .foreachBatch(make_fault_handler(name, args, publisher))
+                .option("checkpointLocation", checkpoint(name))
                 .trigger(processingTime=args.trigger).start())
 
     totals = {}
@@ -596,7 +606,8 @@ def main(argv=None):
     supervisor = Supervisor({
         "speed_aq_real": lambda: aq_query("speed_aq_real", False, args.real_watermark),
         "speed_aq_sim": lambda: aq_query("speed_aq_sim", True, args.watermark),
-        "speed_sensor_fault": fault_query,
+        "speed_sensor_fault_real": lambda: fault_query("speed_sensor_fault_real", False, args.real_watermark),
+        "speed_sensor_fault": lambda: fault_query("speed_sensor_fault", True, args.watermark),
         "speed_quality": quality_query,
         "speed_archive": archive_query,
     }, log, on_failure=reporter.failed)

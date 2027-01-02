@@ -1,0 +1,46 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [speed, ingestion, batch, ops, ml]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - if: matrix.suite == 'ml'
+        run: pip install -r spark/jobs/ml/requirements.txt
+      - run: python -m pytest tests/${{ matrix.suite }} -q
+
+  spark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [pipeline_spark, archive_spark, late_fault_spark]
+    steps:
+      - uses: actions/checkout@v7
+      - run: >-
+          docker run --rm
+          -v "$PWD/spark/jobs:/opt/spark-jobs:ro"
+          -v "$PWD/tests:/opt/tests:ro"
+          apache/spark:3.5.3-python3
+          /opt/spark/bin/spark-submit --master "local[2]" /opt/tests/speed/${{ matrix.check }}.py

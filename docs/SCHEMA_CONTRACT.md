@@ -116,7 +116,7 @@ Do **Speed Layer (C)** phát ra khi phát hiện bất thường:
 *Các giá trị chuẩn của `alert_type`:*
 * `THRESHOLD_EXCEEDED`: Vượt ngưỡng cứng (`aqi >= 151` hoặc `pm25 >= 55.5`).
 * `ZSCORE_SPIKE`: Tăng vọt so với baseline của trạm tại khung giờ đó (`z_score > 3.0`).
-* `SENSOR_FAULT`: Cảm biến hỏng (`pm25 < 0`, `pm25 > 1000`, hoặc `stddev == 0` liên tục qua nhiều bản ghi).
+* `SENSOR_FAULT`: Cảm biến hỏng (`pm25 < 0`, `pm25 > 1000`, hoặc `stddev == 0` liên tục qua nhiều bản ghi: 5 bản tin trong một cửa sổ, hoặc 8 giờ liên tiếp với dữ liệu thật).
 
 ---
 
@@ -205,7 +205,7 @@ Do `spark/jobs/ml/forecast_live.py` ghi mỗi giờ, cho 20 điểm Open-Meteo �
 1. **Ranh giới dữ liệu thật vs giả lập (Replay namespace):** Mọi bản ghi sinh từ `iot_simulator.py` bắt buộc gắn `"is_simulated": true` (cả ở `raw.aq`, `alerts` trong Kafka/ES và bảng `alerts` trên PostgreSQL) để Dashboard và báo cáo có thể lọc tách biệt dữ liệu thật với dữ liệu demo.
 2. **Idempotency & Chống trùng khi dừng giữa chừng:**
    * **HDFS Parquet:** Bật `spark.sql.sources.partitionOverwriteMode=dynamic`, ghi đè theo `(country, year, month)`.
-   * **Spark Structured Streaming:** Mỗi query dùng một thư mục checkpoint riêng trên HDFS (`hdfs://namenode:9000/checkpoints/<query_name>/`) kèm `withWatermark("event_time", "10 minutes")`.
+   * **Spark Structured Streaming:** Mỗi query dùng một thư mục checkpoint riêng trên HDFS (`hdfs://namenode:9000/checkpoints/<query_name>/`) kèm `withWatermark`: 10 phút cho dữ liệu giả lập, 90 phút cho dữ liệu thật.
    * **Elasticsearch & PostgreSQL:** Luôn **UPSERT theo ID ổn định** (`_id = alert_id` hoặc `{station_id}_{window_start}`; PostgreSQL `ON CONFLICT DO UPDATE`).
    * **Cursor API (`ingest_state`):** Lưu theo khoá kép `(source_name, scope_key)` (VD: `("waqi_api", "VN-HN-001")`) và **chỉ cập nhật cursor sau khi ghi thành công vào Kafka/HDFS**.
 3. **Lọc lỗi cảm biến & Guard cho Baseline / Z-score:**

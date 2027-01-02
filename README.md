@@ -12,7 +12,8 @@ air-quality-infra/
 ├── config/
 │   └── hadoop.env         # Cấu hình HDFS + YARN tối ưu RAM local
 ├── docs/
-│   └── SCHEMA_CONTRACT.md # Hợp đồng JSON Schema, Kafka topics, HDFS & DB (ĐỌC ĐẦU TIÊN)
+│   ├── SCHEMA_CONTRACT.md # Hợp đồng JSON Schema, Kafka topics, HDFS & DB (ĐỌC ĐẦU TIÊN)
+│   └── DATA_AND_STACK_GUIDE.md # Giải thích mọi index, topic, thư mục dữ liệu, luồng dữ liệu (sơ đồ) và tính năng đang dùng
 ├── ingestion/             # Module thu thập dữ liệu (Vai trò A: ASEAN + 3 miền Việt Nam)
 │   ├── stations_catalog.py     # Danh mục 43 trạm (20 đô thị 3 miền VN + 6 ASEAN + 17 OpenAQ)
 │   ├── normalizer.py           # Chuẩn hoá đơn vị (km/h -> m/s, US EPA AQI, WAQI guard)
@@ -170,6 +171,16 @@ docker exec -it aq-spark-master /opt/spark/bin/spark-submit `
   --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3 `
   --py-files /opt/spark-jobs/es_sink.py `
   /opt/spark-jobs/smoke_test.py
+```
+
+**Chạy unit test** (GitHub Actions tự chạy các test này cùng 3 kiểm tra Spark khi push hoặc mở pull request, xem `.github/workflows/tests.yml`):
+```powershell
+pip install -r requirements-dev.txt -r spark/jobs/ml/requirements.txt
+python -m pytest tests/speed
+python -m pytest tests/ingestion
+python -m pytest tests/batch
+python -m pytest tests/ops
+python -m pytest tests/ml
 ```
 
 **Thu thập dữ liệu mở rộng (ASEAN + 20 thành phố 3 miền Việt Nam + Thời tiết):**

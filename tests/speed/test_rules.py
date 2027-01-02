@@ -99,6 +99,43 @@ def test_stuck_sensor():
     assert types(rules.evaluate_window(spike, GOOD_BASE, NOW)) == ["THRESHOLD_EXCEEDED", "ZSCORE_SPIKE"]
 
 
+def hourly(pm25=18.0, **kw):
+    return window(pm25=pm25, pm25_min=pm25, pm25_max=pm25, n_pm25=1, **kw)
+
+
+def earlier(values):
+    return {rules.window_doc_id("VN-HN-001", WS - dt.timedelta(hours=n), False):
+            {"pm25": v, "pm25_min": v, "pm25_max": v} for n, v in enumerate(values, start=1)}
+
+
+def test_stuck_for_hours():
+    a = rules.stuck_hours_alert(hourly(), earlier([18.0] * 7), NOW)
+    assert a["alert_type"] == "SENSOR_FAULT" and a["severity"] == "MEDIUM" and a["observed_value"] == 18.0
+    assert a["alert_id"] == "VN-HN-001_20261213T080500Z_SENSOR_FAULT" and "8 giờ liên tiếp" in a["message"]
+
+
+def test_not_stuck_for_hours():
+    assert rules.stuck_hours_alert(hourly(), earlier([18.0] * 6), NOW) is None
+    assert rules.stuck_hours_alert(hourly(), earlier([18.0] * 6 + [18.1]), NOW) is None
+    assert rules.stuck_hours_alert(hourly(), {}, NOW) is None
+    gap = earlier([18.0] * 9)
+    del gap[rules.window_doc_id("VN-HN-001", WS - dt.timedelta(hours=3), False)]
+    assert rules.stuck_hours_alert(hourly(), gap, NOW) is None
+    missing = earlier([18.0] * 6 + [None])
+    assert rules.stuck_hours_alert(hourly(), missing, NOW) is None
+    varied = earlier([18.0] * 7)
+    varied[rules.window_doc_id("VN-HN-001", WS - dt.timedelta(hours=2), False)]["pm25_max"] = 20.0
+    assert rules.stuck_hours_alert(hourly(), varied, NOW) is None
+
+
+def test_hours_rule_ignores_simulated_polluted_and_missing_values():
+    assert len(rules.previous_hour_ids(hourly())) == 7
+    assert rules.previous_hour_ids(hourly(is_simulated=True)) == []
+    assert rules.previous_hour_ids(hourly(pm25=55.5)) == []
+    assert rules.previous_hour_ids(hourly(pm25=None)) == []
+    assert rules.previous_hour_ids(window()) == []
+
+
 def test_fault_alert_out_of_range():
     f = {"station_id": "VN-DN-001", "country": "VN", "city": "Da Nang", "lat": 16.05, "lon": 108.2,
          "window_start": WS, "window_end": WE, "is_simulated": True, "n_bad": 3, "bad_min": -5.0, "bad_max": -5.0}

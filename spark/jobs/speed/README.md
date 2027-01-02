@@ -21,7 +21,7 @@ flowchart LR
    - `ok`: đi tiếp sang bước 3.
    - `sensor_fault` (PM2.5 ngoài 0–1000): tách sang luồng riêng để tạo cảnh báo `SENSOR_FAULT`.
    - Tin hỏng (JSON lỗi, thiếu trạm, sai thời gian, ngoài phạm vi quốc gia, sai toạ độ, không có số đo, thời gian ở tương lai): bỏ đi, chỉ đếm số lượng để theo dõi.
-3. **Gom cửa sổ 5 phút theo trạm**: gom theo từng trạm, mỗi cửa sổ 5 phút (watermark 10 phút để chờ tin đến trễ), rồi tính trung bình, min, max PM2.5 và số bản tin.
+3. **Gom cửa sổ 5 phút theo trạm**: gom theo từng trạm, mỗi cửa sổ 5 phút (chờ tin đến trễ tối đa 10 phút với tin giả, 90 phút với tin thật), rồi tính trung bình, min, max PM2.5 và số bản tin.
 4. **Tính AQI**: theo chuẩn US EPA, từ PM2.5 trung bình của cửa sổ. Nếu không có PM2.5 thì dùng trung bình AQI có sẵn từ nguồn.
 5. **So với baseline của Batch**: lấy mức PM2.5 bình thường của trạm ở đúng giờ đó (UTC), tính z-score, rồi áp 3 luật cảnh báo (vượt ngưỡng, tăng đột biến, lỗi cảm biến).
 6. **Ghi kết quả**: ghi chỉ số từng cửa sổ vào ES `aqi_rt_5m` và cảnh báo vào ES `alerts`. Chỉ cảnh báo mới hoặc vừa tăng mức độ mới được bắn vào Kafka `alerts`.
@@ -44,6 +44,8 @@ Các file code nằm trong `spark/jobs/speed/`.
 |---|---|
 | [test_rules.py](../../../tests/speed/test_rules.py) | Unit test cho `rules.py` (AQI, z-score, các luật cảnh báo) |
 | [pipeline_spark.py](../../../tests/speed/pipeline_spark.py) | Chạy thử bước lọc và gom cửa sổ trên Spark, không cần Kafka |
+| [test_recovery.py](../../../tests/speed/test_recovery.py) | Unit test cho việc chờ Elasticsearch và chạy lại query lỗi |
+| [late_fault_spark.py](../../../tests/speed/late_fault_spark.py) | Kiểm tra trên Spark: lỗi cảm biến thật đến trễ 1 giờ vẫn được giữ |
 | [archive_spark.py](../../../tests/speed/archive_spark.py) | Kiểm tra bước lưu dữ liệu live trên Spark, không cần Kafka |
 | [e2e.py](../../../tests/speed/e2e.py) | Gửi tin giả vào Kafka để kiểm tra cảnh báo trên job đang chạy (cảm biến kẹt số, tăng mức độ, tin đến trễ) |
 
@@ -131,7 +133,7 @@ Các cột baseline Speed cần từ Batch: xem mục 6.1.
 
 Trên dashboard, dữ liệu thật mỗi trạm chỉ có 1 cửa sổ mỗi giờ, còn dữ liệu giả lập thì có liên tục (xem mục "Vì sao cần simulator" ở phần 3).
 
-**Vì sao chạy 2 query riêng:** tin thật có thể đến chậm, còn tin giả lúc nào cũng mang giờ hiện tại. Nếu chạy chung, tin giả luôn mới hơn và làm tin thật bị loại vì quá cũ. Vì vậy tách 2 query: tin giả (`speed_aq_sim`) đến muộn nhất 10 phút, tin thật (`speed_aq_real`) đến muộn nhất 90 phút.
+**Vì sao chạy 2 query riêng:** tin thật có thể đến chậm, còn tin giả lúc nào cũng mang giờ hiện tại. Nếu chạy chung, tin giả luôn mới hơn và làm tin thật bị loại vì quá cũ. Vì vậy tách 2 query: tin giả (`speed_aq_sim`) đến muộn nhất 10 phút, tin thật (`speed_aq_real`) đến muộn nhất 90 phút. Cảnh báo đo sai cũng tách như vậy: `speed_sensor_fault` cho tin giả (10 phút) và `speed_sensor_fault_real` cho tin thật (90 phút).
 
 ### 4.1. ES `aqi_rt_5m`
 
@@ -172,7 +174,7 @@ Mỗi cửa sổ 5 phút của một trạm được kiểm tra với cả 3 lu�
 |---|---|---|---|---|
 | `THRESHOLD_EXCEEDED` | Không khí có hại, so với ngưỡng cố định chung cho mọi trạm | AQI ≥ 151 **hoặc** PM2.5 trung bình ≥ 55.5 µg/m³ | PM2.5 = 82.4 → AQI 170 | Theo AQI: ≤ 200 MEDIUM, 201–300 HIGH, > 300 CRITICAL |
 | `ZSCORE_SPIKE` | Tăng đột biến so với mức bình thường của chính trạm đó ở giờ đó (baseline Batch) | z = (PM2.5 − `baseline_mean`) / `baseline_std` > 3.<br>Chỉ xét khi baseline có ≥ 30 mẫu và `baseline_std` ≥ 1; nếu không thì bỏ qua luật này | Trạm thường 10 ± 3, nay 45 → z ≈ 11.7 | z ≥ 6 HIGH, còn lại MEDIUM; không thấp hơn mức theo AQI |
-| `SENSOR_FAULT` | Nghi cảm biến hỏng | **Đo sai**: PM2.5 < 0 hoặc > 1000 (tin này không được tính vào trung bình cửa sổ).<br>**Kẹt số**: ≥ 5 bản tin trong cửa sổ cùng một giá trị PM2.5, và giá trị < 55.5 (cao hơn thì 2 luật trên báo) | PM2.5 = −5; hoặc 8 bản tin đều 20.0 | Luôn MEDIUM |
+| `SENSOR_FAULT` | Nghi cảm biến hỏng | **Đo sai**: PM2.5 < 0 hoặc > 1000 (tin này không được tính vào trung bình cửa sổ).<br>**Kẹt số**: ≥ 5 bản tin trong cửa sổ cùng một giá trị PM2.5, và giá trị < 55.5 (cao hơn thì 2 luật trên báo).<br>**Kẹt số theo giờ** (chỉ dữ liệu thật): 8 giờ liên tiếp cùng một giá trị < 55.5 | PM2.5 = −5; 8 bản tin đều 20.0; hoặc 8 giờ liền đều 17.5 | Luôn MEDIUM |
 
 Các ngưỡng là hằng số đặt ở đầu [rules.py](rules.py), nguồn gốc:
 
@@ -184,6 +186,7 @@ Các ngưỡng là hằng số đặt ở đầu [rules.py](rules.py), nguồn g
 | Baseline đủ tin cậy | ≥ 30 mẫu, std ≥ 1 | Đề |
 | PM2.5 hợp lệ | 0–1000 µg/m³ | Đề |
 | Kẹt số | ≥ 5 bản tin, giá trị < 55.5 | Speed tự chọn (đề chỉ ghi "liên tục qua nhiều bản ghi"), cần nhóm xác nhận |
+| Kẹt số theo giờ | 8 giờ liên tiếp, giá trị < 55.5 | Speed tự chọn: trong 489.276 số đo Open-Meteo 11/2024–12/2026, giá trị giống nhau dài nhất là 6 giờ. Thiếu một giờ thì không báo |
 | Mức `severity` | AQI > 200 HIGH, > 300 CRITICAL; z ≥ 6 HIGH | Speed tự chọn (đề chỉ có ví dụ AQI 273 → HIGH) |
 
 Các trường: `alert_id`, `station_id`, `country`, `city`, `location`, `window_start`, `window_end`, `detected_at`, `alert_type`, `severity`, `metric`, `observed_value`, `baseline_mean`, `baseline_std`, `z_score`, `aqi`, `is_simulated`, `message` (tiếng Việt, hiển thị được ngay).

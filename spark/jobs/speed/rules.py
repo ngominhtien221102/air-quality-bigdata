@@ -13,6 +13,7 @@ ZSCORE_LIMIT = 3.0
 MIN_BASELINE_SAMPLES = 30
 MIN_BASELINE_STD = 1.0
 STUCK_MIN_SAMPLES = 5
+STUCK_MIN_HOURS = 8
 PM25_MIN, PM25_MAX = 0.0, 1000.0
 
 SEVERITY_RANK = {"MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
@@ -221,6 +222,34 @@ def evaluate_window(w: dict, baseline: Optional[dict], now: dt.datetime, sim_suf
         })
         alerts.append(a)
     return alerts
+
+
+def _constant_pm25(reading: Optional[dict]) -> Optional[float]:
+    if not reading or reading.get("pm25") is None or reading.get("pm25_min") != reading.get("pm25_max"):
+        return None
+    return _r(reading["pm25"])
+
+
+def previous_hour_ids(w: dict) -> List[str]:
+    value = _constant_pm25(w)
+    if w["is_simulated"] or value is None or value >= THRESHOLD_PM25:
+        return []
+    return [window_doc_id(w["station_id"], w["window_start"] - dt.timedelta(hours=n), False)
+            for n in range(1, STUCK_MIN_HOURS)]
+
+
+def stuck_hours_alert(w: dict, history: Dict[str, dict], now: dt.datetime) -> Optional[dict]:
+    ids = previous_hour_ids(w)
+    value = _constant_pm25(w)
+    if not ids or any(_constant_pm25(history.get(i)) != value for i in ids):
+        return None
+    a = _base_alert(w, "SENSOR_FAULT", now, "")
+    a.update({
+        "observed_value": value, "aqi": w.get("aqi"),
+        "message": f"{_where(w)} Nghi ngờ cảm biến kẹt số: PM2.5 = {value:.1f} µg/m³ không đổi trong "
+                   f"{STUCK_MIN_HOURS} giờ liên tiếp, đến {_window_label(w)}.",
+    })
+    return a
 
 
 def fault_alert(f: dict, now: dt.datetime, sim_suffix: str = "_SIM") -> dict:

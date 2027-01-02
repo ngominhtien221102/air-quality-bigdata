@@ -1,4 +1,5 @@
 import http.client
+import io
 import sys
 import urllib.error
 from pathlib import Path
@@ -86,7 +87,7 @@ def client(monkeypatch, answers):
 
 
 def http_error(code):
-    return urllib.error.HTTPError("http://es", code, "x", {}, None)
+    return urllib.error.HTTPError("http://es", code, "x", {}, io.BytesIO())
 
 
 def test_writes_wait_until_elasticsearch_is_back(monkeypatch):
